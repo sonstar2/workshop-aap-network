@@ -1,1 +1,5 @@
 openssh-clients [platform:rpm]
+# ee-minimal has no RPM pip; assemble needs one. Collection "compile" RPMs (python3, ...)
+# replace the EE's pip, so keep python3-pip in that same transaction too.
+python3-pip [platform:rpm]
+python3-pip [compile platform:rpm]

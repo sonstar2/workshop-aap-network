@@ -8,7 +8,7 @@ version: 3
 
 images:
   base_image:
-    name: registry.redhat.io/ansible-automation-platform-27/ee-minimal-rhel9:latest
+    name: registry.redhat.io/ansible-automation-platform-27/ee-minimal-rhel9:2.20
 
 build_arg_defaults:
   ANSIBLE_GALAXY_CLI_COLLECTION_OPTS: "--no-cache"
@@ -29,6 +29,15 @@ additional_build_steps:
   prepend_galaxy:
     - COPY _build/configs/ansible.cfg /etc/ansible/ansible.cfg
     - ARG ANSIBLE_GALAXY_SERVER_AUTOMATION_HUB_TOKEN
+  # The compile-stage RPMs can replace python3 and drop earlier pip installs. Install the
+  # playbook dependencies into the interpreter Ansible uses for modules (python3.12), and prove it.
+  append_final:
+    - >-
+      RUN set -euo pipefail;
+      PY=/usr/bin/python3.12;
+      test -x "$PY";
+      "$PY" -m pip install --no-cache-dir 'boto3>=1.34,<2' 'botocore>=1.34,<2' netaddr jsonschema pynetbox;
+      "$PY" -c 'import boto3, netaddr, jsonschema, pynetbox; print("python deps OK")'
 
 options:
   package_manager_path: /usr/bin/microdnf

@@ -66,6 +66,7 @@ v_git_branch: main
 # Execution / decision environments built from execution-environment/ and decision-environment/
 v_ee_image: ""                          # e.g. quay.io/<you>/network-demo-ee:1.0
 v_de_image: ""                          # e.g. quay.io/<you>/network-demo-de:1.0
+v_registry_auth: false                  # true = images are private: create a registry credential (v_registry_username + vault_registry_password)
 v_registry_host: quay.io
 v_registry_username: ""
 

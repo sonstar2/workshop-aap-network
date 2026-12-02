@@ -30,7 +30,7 @@ One EC2 lab host (RHEL 9, nested virtualization, no Marketplace image) running c
 | `0-lab_setup/aap-resources/` | AAP controller and EDA objects for `infra.aap_configuration` |
 | `0-lab_setup/reset_demo.yml` / `teardown.yml` | Reset between sessions / remove everything |
 | `demo/playbooks/` | The automation the customer sees (job templates in AAP) |
-| `demo/rulebooks/` | EDA: ServiceNow requests, FortiGate drift |
+| `extensions/eda/rulebooks/` | EDA rulebooks: ServiceNow requests, FortiGate drift (EDA only scans this path) |
 | `demo/files/firewall_rule_schema.yml` | NetBox Custom Objects schema for the Firewall Rule type |
 | `execution-environment/`, `decision-environment/` | ansible-builder definitions |
 

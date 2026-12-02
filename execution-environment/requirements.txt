@@ -3,4 +3,3 @@ netaddr
 boto3
 botocore
 pynetbox
-awscli

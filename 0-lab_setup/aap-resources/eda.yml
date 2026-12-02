@@ -15,7 +15,7 @@ eda_credential_types:
         snow_username: !unsafe "{{ username }}"
         snow_password: !unsafe "{{ password }}"
 
-eda_credentials:
+_eda_credentials_base:
   - name: AAP controller
     organization: "{{ aap_organization_name }}"
     credential_type: Red Hat Ansible Automation Platform
@@ -35,23 +35,32 @@ eda_credentials:
       auth_type: token
       token: "{{ vault_event_stream_token }}"
       http_header_key: X-Event-Token
+
+# Registry login only when the DE image is private (v_registry_auth: true)
+_eda_registry_credential:
   - name: Demo Registry (EDA)
     organization: "{{ aap_organization_name }}"
     credential_type: Container Registry
     inputs: { host: "{{ v_registry_host }}", username: "{{ v_registry_username }}", password: "{{ vault_registry_password }}", verify_ssl: true }
+
+eda_credentials: >-
+  {{ _eda_credentials_base + (_eda_registry_credential if v_registry_auth | default(false) | bool else []) }}
 
 eda_projects:
   - name: Network Demo
     organization: "{{ aap_organization_name }}"
     url: "{{ v_git_repo_url }}"
     scm_branch: "{{ v_git_branch }}"
+    sync: true      # re-sync on every run so newly pushed rulebooks are discovered
     wait: true
 
-eda_decision_environments:
-  - name: Network Demo DE
-    organization: "{{ aap_organization_name }}"
-    image_url: "{{ v_de_image }}"
-    credential: Demo Registry (EDA)
+_eda_de:
+  name: Network Demo DE
+  organization: "{{ aap_organization_name }}"
+  image_url: "{{ v_de_image }}"
+
+eda_decision_environments: >-
+  {{ [_eda_de | combine({'credential': 'Demo Registry (EDA)'} if v_registry_auth | default(false) | bool else {})] }}
 
 eda_event_streams:
   - name: FortiGate config changes

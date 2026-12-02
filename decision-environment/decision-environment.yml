@@ -15,6 +15,10 @@ dependencies:
       - name: servicenow.itsm
   python:
     - requests
+  # de-minimal has no RPM pip; assemble needs one (same fix as the EE)
+  system:
+    - python3-pip [platform:rpm]
+    - python3-pip [compile platform:rpm]
   exclude:
     all_from_collections:
       - ansible.eda

@@ -44,7 +44,7 @@ controller_credential_types:
         SN_USERNAME: !unsafe "{{ username }}"
         SN_PASSWORD: !unsafe "{{ password }}"
 
-controller_credentials:
+_controller_credentials_base:
   - name: Demo SSH
     organization: "{{ aap_organization_name }}"
     credential_type: Machine
@@ -64,17 +64,25 @@ controller_credentials:
     organization: "{{ aap_organization_name }}"
     credential_type: ServiceNow ITSM
     inputs: { instance: "{{ snow_instance_url }}", username: "{{ snow_username }}", password: "{{ vault_snow_password }}" }
+
+# Registry login only when the EE/DE images are private (v_registry_auth: true)
+_controller_registry_credential:
   - name: Demo Registry
     organization: "{{ aap_organization_name }}"
     credential_type: Container Registry
     inputs: { host: "{{ v_registry_host }}", username: "{{ v_registry_username }}", password: "{{ vault_registry_password }}", verify_ssl: true }
 
-controller_execution_environments:
-  - name: Network Demo EE
-    organization: "{{ aap_organization_name }}"
-    image: "{{ v_ee_image }}"
-    pull: missing
-    credential: Demo Registry
+controller_credentials: >-
+  {{ _controller_credentials_base + (_controller_registry_credential if v_registry_auth | default(false) | bool else []) }}
+
+_controller_ee:
+  name: Network Demo EE
+  organization: "{{ aap_organization_name }}"
+  image: "{{ v_ee_image }}"
+  pull: missing
+
+controller_execution_environments: >-
+  {{ [_controller_ee | combine({'credential': 'Demo Registry'} if v_registry_auth | default(false) | bool else {})] }}
 
 controller_projects:
   - name: Network Demo
