@@ -1,0 +1,130 @@
+---
+# Bring the lab back after the EC2 instance was stopped/rebooted (or a container stopped).
+# Idempotent: does nothing when everything is already up.
+#   - NetBox compose stack up
+#   - FortiGate container started (FTNT_EXIT_ON_BOOTSTRAP_ERROR=false keeps the licensed VM running)
+#   - containerlab links (veth pairs) recreated - they vanish when a container stops
+#   - app-web / db-prod addresses and routes re-applied
+#   - wait until the FortiGate answers with a valid licence
+# Optional: -e fgt_restore_disk=/opt/nwdemo/fgt-licensed-overlay.qcow2 puts a saved FortiGate disk
+#           (licence + config) back into the container before starting it.
+#   ansible-playbook 0-lab_setup/playbooks/start_lab.yml
+- name: Load the environment
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+    - ../vars/secrets.yml
+  tasks:
+    - name: Load generated values
+      ansible.builtin.import_tasks: tasks/load_generated.yml
+    - name: Build the inventory
+      ansible.builtin.import_tasks: tasks/add_hosts.yml
+
+- name: Start the lab
+  hosts: lab
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+  vars:
+    _fgt: "clab-nwdemo-{{ v_fgt_hostname }}"
+    _links:
+      - { fgt_if: eth1, node: app-web, ip: "{{ v_app_ip }}", cidr: "{{ v_app_subnet_cidr }}", peer_net: "{{ v_db_subnet_cidr }}", gw: "{{ v_fgt_port2_ip }}" }
+      - { fgt_if: eth2, node: db-prod, ip: "{{ v_db_ip }}", cidr: "{{ v_db_subnet_cidr }}", peer_net: "{{ v_app_subnet_cidr }}", gw: "{{ v_fgt_port3_ip }}" }
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 600
+
+    - name: Start NetBox
+      ansible.builtin.command:
+        cmd: docker compose up -d
+        chdir: /opt/netbox-docker
+      changed_when: false
+
+    - name: Start app-web and db-prod (no-op when running)
+      ansible.builtin.command: docker start clab-nwdemo-app-web clab-nwdemo-db-prod
+      changed_when: false
+
+    - name: Restore a saved FortiGate disk
+      when: fgt_restore_disk is defined
+      block:
+        - name: Stop the FortiGate container
+          ansible.builtin.command: docker stop {{ _fgt }}
+          changed_when: true
+
+        - name: Copy the saved disk into the container
+          ansible.builtin.command: >-
+            docker cp {{ fgt_restore_disk }} {{ _fgt }}:/fortios-v{{ v_fortios_version }}-overlay.qcow2
+          changed_when: true
+
+    - name: Is the FortiGate container running?
+      ansible.builtin.command: docker inspect -f '{{ '{{' }}.State.Running{{ '}}' }}' {{ _fgt }}
+      register: _fgt_running
+      changed_when: false
+
+    - name: Start the FortiGate container
+      ansible.builtin.command: docker start {{ _fgt }}
+      when: _fgt_running.stdout | trim != 'true'
+      changed_when: true
+
+    # vrnetlab waits for its data interfaces before booting the VM, so recreate them straight away.
+    - name: Check the FortiGate data interfaces
+      ansible.builtin.command: docker exec {{ _fgt }} ip link show {{ item.fgt_if }}
+      loop: "{{ _links }}"
+      loop_control:
+        label: "{{ item.fgt_if }}"
+      register: _ifcheck
+      changed_when: false
+      failed_when: false
+
+    - name: Recreate missing links
+      ansible.builtin.command: >-
+        containerlab tools veth create -a {{ _fgt }}:{{ item.item.fgt_if }} -b clab-nwdemo-{{ item.item.node }}:eth1
+      loop: "{{ _ifcheck.results }}"
+      loop_control:
+        label: "{{ item.item.fgt_if }} <-> {{ item.item.node }}:eth1"
+      when: item.rc != 0
+      changed_when: true
+
+    - name: Read the endpoint addresses
+      ansible.builtin.command: docker exec clab-nwdemo-{{ item.node }} ip addr show dev eth1
+      loop: "{{ _links }}"
+      loop_control:
+        label: "{{ item.node }}"
+      register: _addr
+      changed_when: false
+
+    - name: Re-apply endpoint address and route
+      ansible.builtin.command: >-
+        docker exec clab-nwdemo-{{ item.item.node }} sh -c
+        "ip addr add {{ item.item.ip }}/{{ item.item.cidr | ansible.utils.ipaddr('prefix') }} dev eth1;
+        ip link set eth1 up; ip route replace {{ item.item.peer_net }} via {{ item.item.gw }}"
+      loop: "{{ _addr.results }}"
+      loop_control:
+        label: "{{ item.item.node }} {{ item.item.ip }}"
+      when: (item.item.ip ~ '/') not in item.stdout
+      changed_when: true
+
+- name: Wait for the FortiGate
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+  tasks:
+    # Only wait for FortiOS to answer: on a first build the licence is activated later, in step 03.
+    - name: Wait for the FortiGate CLI
+      ansible.builtin.command: >-
+        ssh -i {{ playbook_dir }}/../files/demo_key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+        -o ConnectTimeout=10 -o LogLevel=ERROR -p {{ v_port_fgt_ssh }} admin@{{ g_lab_public_ip }} 'get system status'
+      register: _st
+      until: "_st.rc == 0 and 'License Status' in _st.stdout"
+      retries: 40
+      delay: 15
+      changed_when: false
+
+    - name: Lab is up
+      ansible.builtin.debug:
+        msg: "{{ _st.stdout_lines | select('search', 'Version|License Status') | list }}"

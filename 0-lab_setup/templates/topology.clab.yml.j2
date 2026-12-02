@@ -29,6 +29,9 @@ topology:
         # Permanent trial limit: 1 vCPU / 2 GiB (vrnetlab defaults to 2 vCPUs)
         QEMU_SMP: "1"
         QEMU_MEMORY: "2048"
+        # On a container restart the VM is already configured and bootstrap fails at login.
+        # false = keep the (licensed, configured) VM running instead of exiting.
+        FTNT_EXIT_ON_BOOTSTRAP_ERROR: "false"
       ports:
         - "{{ v_port_fgt_https }}:443"
         - "{{ v_port_fgt_ssh }}:22"

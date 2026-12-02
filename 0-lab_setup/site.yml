@@ -6,6 +6,8 @@
   ansible.builtin.import_playbook: playbooks/01_provision_aws.yml
 - name: 2 - containerlab on the lab host (FortiGate VM, app-web, db-prod)
   ansible.builtin.import_playbook: playbooks/02_deploy_lab.yml
+- name: 2b - Restart a stopped lab (after an EC2 stop/reboot); no-op when everything is up
+  ansible.builtin.import_playbook: playbooks/start_lab.yml
 - name: 3 - FortiGate licence, API token, baseline
   ansible.builtin.import_playbook: playbooks/03_configure_fortigate.yml
 - name: 4 - NetBox with Custom Objects, Firewall Rule type, seed data

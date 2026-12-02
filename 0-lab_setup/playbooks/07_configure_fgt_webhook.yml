@@ -28,10 +28,13 @@
     - name: Split the URL for FortiOS (host/path and port are separate settings)
       ansible.builtin.set_fact:
         _wh_uri: "{{ g_event_stream_url | regex_replace('^https?://', '') }}"
+        # Compact JSON (no spaces), sent single-quoted so FortiOS needs no \" escaping
         _wh_body: >-
-          {"devname":"%%log.devname%%","user":"%%log.user%%","ui":"%%log.ui%%","logid":"%%log.logid%%",
-          "cfgpath":"%%log.cfgpath%%","cfgobj":"%%log.cfgobj%%","cfgattr":"%%log.cfgattr%%","action":"%%log.action%%",
-          "msg":"%%log.msg%%"}
+          {%- set d = {} -%}
+          {%- for k in ['devname', 'user', 'ui', 'logid', 'cfgpath', 'cfgobj', 'cfgattr', 'action', 'msg'] -%}
+          {%- set _ = d.update({k: '%%log.' ~ k ~ '%%'}) -%}
+          {%- endfor -%}
+          {{ d | to_json(separators=[',', ':']) }}
 
     - name: Push the automation stitch
       ansible.builtin.command:
@@ -45,7 +48,7 @@
                   set port 443
                   set method post
                   set verify-host-cert {{ 'enable' if v_fgt_webhook_verify_cert | bool else 'disable' }}
-                  set http-body "{{ _wh_body | replace('"', '\\"') }}"
+                  set http-body '{{ _wh_body }}'
                   config http-headers
                       edit 1
                           set key "X-Event-Token"
@@ -79,6 +82,12 @@
       no_log: true
       changed_when: true
 
-    - name: Show the result (errors from FortiOS appear here)
-      ansible.builtin.debug:
-        msg: "{{ _stitch.stdout_lines | reject('match', '^\\s*$') | select('search', '(?i)error|fail|invalid|unknown') | list or 'stitch configured' }}"
+    - name: Fail on any FortiOS CLI error (token redacted)
+      ansible.builtin.assert:
+        that: _cli_errors | length == 0
+        fail_msg: "FortiOS rejected part of the stitch config: {{ _cli_errors }}"
+        success_msg: Automation stitch configured (config-change log -> webhook -> EDA event stream)
+      vars:
+        _cli_errors: >-
+          {{ _stitch.stdout_lines | map('replace', vault_event_stream_token, '<token>')
+             | select('search', '(?i)parse error|command fail|invalid|unknown action|entry not found') | list }}

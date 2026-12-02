@@ -145,7 +145,9 @@
       ansible.builtin.command:
         cmd: "containerlab deploy -t topology.clab.yml{{ ' --reconfigure' if lab_redeploy | default(false) | bool else '' }}"
         chdir: "{{ _lab }}"
-      when: _running.stdout | trim != 'true' or lab_redeploy | default(false) | bool
+      # Only when the lab doesn't exist yet. A stopped lab (EC2 stop/reboot) is restarted by
+      # start_lab.yml instead, which keeps the FortiGate disk and licence.
+      when: _running.rc != 0 or lab_redeploy | default(false) | bool
       changed_when: true
 
     - name: Show the lab
