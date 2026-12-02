@@ -1,0 +1,160 @@
+---
+# Lab host: Docker + containerlab, FortiGate image built from your fortios.qcow2 with vrnetlab,
+# then the topology (fgt-demo, app-web, db-prod) is deployed.
+# Re-running is safe: the image is built once and a running lab is left alone
+# (redeploying would reset the FortiGate and its licence).
+- name: Load the environment
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+    - ../vars/secrets.yml
+  tasks:
+    - name: Load generated values
+      ansible.builtin.import_tasks: tasks/load_generated.yml
+    - name: Build the inventory
+      ansible.builtin.import_tasks: tasks/add_hosts.yml
+    - name: Require the FortiOS image locally
+      ansible.builtin.stat:
+        path: "{{ v_fortios_qcow2 | expanduser }}"
+      register: _qcow
+      failed_when: not _qcow.stat.exists
+
+- name: Deploy containerlab on the lab host
+  hosts: lab
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+    - ../vars/secrets.yml
+  vars:
+    _lab: /opt/nwdemo
+    _vrn: /opt/vrnetlab
+    _license: "{{ lab_dir | default(playbook_dir ~ '/..') }}/files/fortigate.lic"
+    _has_license: "{{ _license is file }}"
+    _fgt_image: "vrnetlab/vr-fortios:{{ v_fortios_version }}"   # name produced by the vrnetlab build (REGISTRY=vrnetlab/)
+    # VM UUID -> FortiGate-VM identity for the FortiCare trial. Must be unique to this lab.
+    _fgt_uuid: >-
+      {{ v_fgt_uuid if (v_fgt_uuid | default('') | length > 0)
+         else ((v_demo_name ~ '-' ~ hostvars['localhost'].g_lab_instance_id) | to_uuid) }}
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 600
+
+    - name: Require KVM (nested virtualization)
+      ansible.builtin.stat:
+        path: /dev/kvm
+      register: _kvm
+      failed_when: not _kvm.stat.exists
+
+    - name: Add the Docker CE repository
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/rhel/docker-ce.repo
+        dest: /etc/yum.repos.d/docker-ce.repo
+        mode: "0644"
+
+    - name: Install Docker, git and make
+      ansible.builtin.dnf:
+        name: [git, make, docker-ce, docker-ce-cli, containerd.io, docker-compose-plugin]
+        state: present
+
+    - name: Start Docker
+      ansible.builtin.systemd_service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Download the containerlab installer
+      ansible.builtin.get_url:
+        url: https://get.containerlab.dev
+        dest: /tmp/get-containerlab.sh
+        mode: "0755"
+
+    - name: Install containerlab
+      ansible.builtin.command:
+        cmd: bash /tmp/get-containerlab.sh
+        creates: /usr/bin/containerlab
+
+    - name: Clone vrnetlab
+      ansible.builtin.git:
+        repo: "{{ v_vrnetlab_repo }}"
+        dest: "{{ _vrn }}"
+        version: "{{ v_vrnetlab_version }}"
+        force: true
+
+    - name: Is the FortiGate image already built?
+      ansible.builtin.command: docker image inspect {{ _fgt_image }}
+      register: _img
+      changed_when: false
+      failed_when: false
+
+    - name: Build {{ _fgt_image }}
+      when: _img.rc != 0
+      block:
+        - name: Copy the FortiOS image (about 150 MB)
+          ansible.builtin.copy:
+            src: "{{ v_fortios_qcow2 | expanduser }}"
+            dest: "{{ _vrn }}/fortinet/fortigate/fortios-v{{ v_fortios_version }}.qcow2"
+            mode: "0644"
+
+        - name: Run the vrnetlab build
+          ansible.builtin.command:
+            cmd: make docker-build-fortigate REGISTRY=vrnetlab/
+            chdir: "{{ _vrn }}/fortinet/fortigate"
+          changed_when: true
+
+        - name: Remove the qcow2 copy (the image now holds it)
+          ansible.builtin.file:
+            path: "{{ _vrn }}/fortinet/fortigate/fortios-v{{ v_fortios_version }}.qcow2"
+            state: absent
+
+    - name: Create the lab directory
+      ansible.builtin.file:
+        path: "{{ _lab }}"
+        state: directory
+        mode: "0750"
+
+    - name: Render the topology, FortiGate startup config and status page
+      ansible.builtin.template:
+        src: "../templates/{{ item.src }}"
+        dest: "{{ _lab }}/{{ item.dest }}"
+        mode: "0640"
+      loop:
+        - { src: topology.clab.yml.j2, dest: topology.clab.yml }
+        - { src: fortigate-startup.conf.j2, dest: fgt-startup.conf }
+        - { src: status-page.py.j2, dest: status-page.py }
+      loop_control:
+        label: "{{ item.dest }}"
+
+    - name: Copy the evaluation licence
+      ansible.builtin.copy:
+        src: "{{ _license }}"
+        dest: "{{ _lab }}/fortigate.lic"
+        mode: "0600"
+      when: _has_license
+
+    - name: Is the lab already running?
+      ansible.builtin.command: docker inspect -f '{{ '{{' }}.State.Running{{ '}}' }}' clab-nwdemo-{{ v_fgt_hostname }}
+      register: _running
+      changed_when: false
+      failed_when: false
+
+    # -e lab_redeploy=true recreates every node (the FortiGate loses its licence and config)
+    - name: Deploy the lab
+      ansible.builtin.command:
+        cmd: "containerlab deploy -t topology.clab.yml{{ ' --reconfigure' if lab_redeploy | default(false) | bool else '' }}"
+        chdir: "{{ _lab }}"
+      when: _running.stdout | trim != 'true' or lab_redeploy | default(false) | bool
+      changed_when: true
+
+    - name: Show the lab
+      ansible.builtin.command:
+        cmd: containerlab inspect -t topology.clab.yml
+        chdir: "{{ _lab }}"
+      register: _inspect
+      changed_when: false
+
+    - name: Lab nodes
+      ansible.builtin.debug:
+        msg: "{{ _inspect.stdout_lines }}"

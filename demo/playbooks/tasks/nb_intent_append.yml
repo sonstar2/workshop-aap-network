@@ -1,0 +1,7 @@
+---
+- name: Render the intent
+  ansible.builtin.include_tasks: nb_rule_intent.yml
+
+- name: Collect it
+  ansible.builtin.set_fact:
+    _intents: "{{ _intents + [_intent] }}"

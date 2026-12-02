@@ -1,0 +1,63 @@
+#!/usr/bin/python3
+"""app-web status page: is db-prod reachable through the FortiGate? (demo visual)"""
+import datetime
+import json
+import socket
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# Only these two lines are templated by Ansible; everything below is raw Python.
+APP_IP, DB_HOST, DB_PORT = "{{ v_app_ip }}", "{{ v_db_ip }}", 5432
+{% raw %}
+
+
+def db_reachable():
+    try:
+        with socket.create_connection((DB_HOST, DB_PORT), timeout=1.5):
+            return True
+    except OSError:
+        return False
+
+
+PAGE = """<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="refresh" content="3"><title>app-web</title>
+<style>
+ body{{margin:0;font-family:'Red Hat Display','Red Hat Text',Helvetica,Arial,sans-serif;
+      background:{bg};color:#fff;display:flex;align-items:center;justify-content:center;height:100vh}}
+ .c{{text-align:center}} .s{{font-size:9rem;line-height:1}} h1{{font-size:3.2rem;margin:.4em 0 .2em}}
+ p{{font-size:1.4rem;opacity:.85;margin:.3em}}
+</style></head><body><div class="c">
+<div class="s">{icon}</div><h1>{title}</h1>
+<p>app-web ({app_ip}) &rarr; FortiGate &rarr; db-prod ({db_ip}) : TCP {db_port}</p>
+<p>checked {now}</p></div></body></html>"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        ok = db_reachable()
+        now = datetime.datetime.now().strftime("%H:%M:%S")
+        if self.path.startswith("/api"):
+            body = json.dumps({"db_reachable": ok, "checked": now}).encode()
+            ctype = "application/json"
+        else:
+            body = PAGE.format(
+                bg="#3e8635" if ok else "#a30000",
+                icon="&#x2705;" if ok else "&#x274C;",
+                title="Database reachable" if ok else "Database NOT reachable",
+                now=now,
+                app_ip=APP_IP,
+                db_ip=DB_HOST,
+                db_port=DB_PORT,
+            ).encode()
+            ctype = "text/html; charset=utf-8"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+{% endraw %}

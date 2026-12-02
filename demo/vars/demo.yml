@@ -1,0 +1,27 @@
+---
+# Shared settings for the demo playbooks (AAP project: demo/playbooks/*).
+# Connection details come from AAP credentials:
+#   FortiGate API -> fgt_host, fgt_token     NetBox API -> netbox_url, netbox_auth_header
+#   ServiceNow    -> SN_HOST / SN_USERNAME / SN_PASSWORD (env)
+
+fgt_inventory_host: fgt-demo          # AAP inventory host with the httpapi connection vars
+lab_inventory_host: lab-host          # containerlab host; live traffic tests run here via docker exec
+fgt_device_name: fgt-demo             # NetBox device name of the firewall
+fgt_vdom: root
+fgt_api_user: ansible                 # changes made by this user are ignored by the drift rulebook
+managed_interfaces: [port2, port3]    # FortiGate interfaces whose policies NetBox owns
+
+policy_id_base: 1000                  # FortiGate policy id = base + NetBox rule id
+policy_name_prefix: "AAP-"
+address_prefix: "NB-"
+
+snow_assignment_group: Network
+snow_incident_close_code: Solution provided
+
+# Security guardrails applied before any change is raised
+guardrail_denied_ports: [21, 23, 69, 135, 139, 445, 3389]
+guardrail_denied_sources: [any, all, "0.0.0.0/0", "0.0.0.0"]
+guardrail_min_prefixlen: 24           # no source/destination wider than a /24
+
+# Demo helpers
+demo_inject_failure: false            # true = post-check tests the wrong port -> automatic rollback

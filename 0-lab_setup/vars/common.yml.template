@@ -1,0 +1,75 @@
+---
+# Copy to common.yml (gitignored) and fill the empty rows.
+# Secrets go in secrets.yml. Values discovered by the plays go in generated.yml.
+
+v_demo_name: aap-network-demo          # tag on every AWS resource (demo=<this>)
+
+## AWS - one lab host (nested virtualization, no Marketplace image)
+v_aws_region: ap-southeast-2
+v_vpc_cidr: 10.200.0.0/16
+v_lab_subnet_cidr: 10.200.0.0/24
+v_availability_zone: ""                 # empty = first AZ in the region
+# Must support nested virtualization: C7i/M7i/R7i, C8i/M8i/R8i (+ flex variants)
+v_lab_instance_type: m7i.xlarge         # 4 vCPU / 16 GB: FortiGate VM + NetBox + containers
+v_lab_root_gb: 60
+v_rhel_ami_owner: "309956199498"
+v_rhel_ami_name_filter: "RHEL-9.*_HVM-*-x86_64-*-Hourly2-GP3"
+
+# Who may reach the lab host. MUST include the OpenShift cluster's NAT egress IPs
+# (where AAP jobs run from) and the presenter's public IP. Example: ["3.24.10.11/32", "203.0.113.7/32"]
+v_mgmt_cidrs: []
+
+# Host ports on the lab host (all restricted to v_mgmt_cidrs by the security group)
+v_port_fgt_https: 8443                  # -> FortiGate GUI / REST API
+v_port_fgt_ssh: 2222                    # -> FortiGate CLI
+v_port_netbox: 8080                     # -> NetBox
+v_port_status_page: 80                  # -> app-web status page
+
+## FortiGate-VM (containerlab + vrnetlab, KVM image you downloaded)
+v_fortios_qcow2: "~/Downloads/fortios.qcow2"   # local path; copied to the lab host
+v_fortios_version: "8.0.3"              # used for the image tag vr-fortios:<version>
+v_fgt_hostname: fgt-demo
+v_fgt_api_user: ansible                 # REST API user; also the drift loop-guard user
+v_fgt_uuid: ""                          # empty = derived from the lab host id (unique, stable). Never reuse an example UUID: FortiCare rejects it
+v_vrnetlab_repo: https://github.com/srl-labs/vrnetlab.git
+v_vrnetlab_version: c87cbfa14515f251a24cdedee740e9e2d1f8b6c8   # pinned (2026-11-30); master changes often
+
+# Demo network behind the FortiGate (containerlab links)
+v_app_subnet_cidr: 10.100.10.0/24
+v_db_subnet_cidr: 10.100.20.0/24
+v_fgt_port2_ip: 10.100.10.4
+v_fgt_port3_ip: 10.100.20.4
+v_app_ip: 10.100.10.10
+v_db_ip: 10.100.20.10
+v_fgt_mgmt_ip: 172.20.20.10             # FortiGate port1 = containerlab mgmt IP (vrnetlab passthrough mode)
+
+## NetBox (netbox-docker + NetBox Labs Custom Objects plugin) on the lab host
+v_netbox_docker_release: "5.1.2"        # git tag of netbox-community/netbox-docker (ships NetBox 4.7)
+v_netbox_image_tag: "v4.7-5.1.2"        # base image; Custom Objects 1.0 supports NetBox 4.5.2-4.7.x
+v_netbox_custom_objects_pkg: netboxlabs-netbox-custom-objects
+v_netbox_admin_user: admin
+v_netbox_site: aws-demo
+
+## ServiceNow PDI
+snow_instance_url: ""                   # https://devXXXXX.service-now.com
+snow_username: admin
+v_snow_catalog_item_name: Firewall Access Request
+
+## AAP 2.7 (gateway URL)
+aap_hostname: ""                        # https://aap.apps.<cluster>
+aap_username: admin
+aap_validate_certs: false
+aap_organization_name: Network Demo
+v_git_repo_url: "https://github.com/sonstar2/workshop-aap-network.git"
+v_git_branch: main
+
+# Execution / decision environments built from execution-environment/ and decision-environment/
+v_ee_image: ""                          # e.g. quay.io/<you>/network-demo-ee:1.0
+v_de_image: ""                          # e.g. quay.io/<you>/network-demo-de:1.0
+v_registry_host: quay.io
+v_registry_username: ""
+
+# Drift: real-time via FortiGate webhook -> EDA event stream.
+# Set true to also create a 2-minute scheduled drift check (fallback if the webhook can't reach AAP).
+v_drift_schedule_enabled: false
+v_fgt_webhook_verify_cert: false

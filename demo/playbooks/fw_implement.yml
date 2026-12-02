@@ -1,0 +1,169 @@
+---
+# Workflow node 4 (after the approval node) - "FW - Implement & Verify"
+#   - change -> Implement
+#   - snapshot the FortiGate (objects + full config backup attached to the change)
+#   - apply the NetBox intent (address objects, service, policy)
+#   - post-checks: config diff contains only our objects, policy lookup matches our policy,
+#     live TCP test connects
+#   - any failure: automatic rollback of exactly what we created, deny re-verified, then fail
+#     (the workflow failure path closes the change as unsuccessful)
+- name: FW - Implement & Verify
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/demo.yml
+
+  tasks:
+    - name: Read the planned rule from NetBox
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/{{ nb_rule_id }}/"
+        headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+      register: _rule_resp
+
+    - name: Render the intent
+      ansible.builtin.include_tasks: tasks/nb_rule_intent.yml
+      vars:
+        _rule: "{{ _rule_resp.json }}"
+
+    - name: Change -> Implement
+      ansible.builtin.include_tasks: tasks/snow_change_to.yml
+      vars:
+        _chg_sys_id: "{{ change_sys_id }}"
+        _target: implement
+        _note: "[AAP] Approved by the network lead in the AAP workflow. Implementation started (job {{ tower_job_id | default('local') }})."
+
+    - name: Snapshot - FortiGate objects before the change
+      ansible.builtin.include_tasks: tasks/fgt_running_state.yml
+
+    - name: Keep the snapshot
+      ansible.builtin.set_fact:
+        _before: "{{ _running }}"
+        _before_objects: "{{ _running_objects }}"
+
+    - name: Snapshot - full configuration backup
+      ansible.builtin.uri:
+        url: "https://{{ fgt_host }}/api/v2/monitor/system/config/backup?scope=global"
+        headers: { Authorization: "Bearer {{ fgt_token }}" }
+        validate_certs: false
+        dest: "/tmp/{{ fgt_device_name }}-{{ change_number }}-pre.conf"
+        return_content: false
+      register: _backup
+      failed_when: false
+
+    - name: Attach the backup to the change
+      servicenow.itsm.change_request:
+        sys_id: "{{ change_sys_id }}"
+        attachments:
+          - path: "/tmp/{{ fgt_device_name }}-{{ change_number }}-pre.conf"
+            name: "{{ fgt_device_name }}-{{ change_number }}-pre.conf"
+            type: text/plain
+      when: (_backup.status | default(0)) == 200
+      failed_when: false
+
+    - name: Apply and verify
+      block:
+        - name: Apply the intent to the FortiGate
+          ansible.builtin.include_tasks: tasks/fgt_apply_intent.yml
+
+        - name: Post-check - read the FortiGate again
+          ansible.builtin.include_tasks: tasks/fgt_running_state.yml
+
+        - name: Post-check - the diff contains only the intended policy
+          ansible.utils.fact_diff:
+            before: "{{ _before }}"
+            after: "{{ _running }}"
+          register: _diff
+
+        - name: Post-check - policy lookup
+          ansible.builtin.include_tasks: tasks/fgt_policy_lookup.yml
+          vars:
+            _lk: { srcintf: "{{ _intent.srcintf }}", src: "{{ _intent.src.ip }}", dst: "{{ _intent.dst.ip }}", protocol: "{{ _intent.protocol }}", port: "{{ _intent.port }}" }
+
+        - name: Post-check - live traffic test (expect connected)
+          ansible.builtin.include_tasks: tasks/conn_test.yml
+          vars:
+            _ct:
+              src_ip: "{{ _intent.src.ip }}"
+              dst_ip: "{{ _intent.dst.ip }}"
+              port: "{{ (_intent.port | int) + (1 if demo_inject_failure | bool else 0) }}"
+              protocol: "{{ _intent.protocol }}"
+              expect: true
+
+        - name: Post-check - assertions
+          ansible.builtin.assert:
+            that:
+              - (_running.keys() | difference(_before.keys()) | list) == [_intent.policyid | string]
+              - (_before.keys() | difference(_running.keys()) | list) | length == 0
+              - (_lookup.policy_id | int) == (_intent.policyid | int)
+              - (not _conn.tested) or _conn.ok
+            fail_msg: >-
+              Post-check failed: new policies {{ _running.keys() | difference(_before.keys()) | list }},
+              lookup matched {{ _lookup.policy_id }} (want {{ _intent.policyid }}),
+              live test {{ 'connected' if _conn.ok else 'BLOCKED' }}.
+
+      rescue:
+        - name: Rollback - remove the policy we created
+          fortinet.fortios.fortios_firewall_policy:
+            vdom: "{{ fgt_vdom }}"
+            access_token: "{{ fgt_token }}"
+            state: absent
+            firewall_policy: { policyid: "{{ _intent.policyid | int }}" }
+          delegate_to: "{{ fgt_inventory_host }}"
+          when: (_intent.policyid | string) not in _before
+
+        - name: Rollback - remove address objects we created
+          fortinet.fortios.fortios_firewall_address:
+            vdom: "{{ fgt_vdom }}"
+            access_token: "{{ fgt_token }}"
+            state: absent
+            firewall_address: { name: "{{ item }}" }
+          delegate_to: "{{ fgt_inventory_host }}"
+          loop: "{{ [_intent.src.addr_name, _intent.dst.addr_name] | reject('in', _before_objects) | list }}"
+          failed_when: false
+
+        - name: Rollback - remove the service we created
+          fortinet.fortios.fortios_firewall_service_custom:
+            vdom: "{{ fgt_vdom }}"
+            access_token: "{{ fgt_token }}"
+            state: absent
+            firewall_service_custom: { name: "{{ _intent.service_name }}" }
+          delegate_to: "{{ fgt_inventory_host }}"
+          when: _intent.service_name not in _before_objects
+          failed_when: false
+
+        - name: Rollback - verify the flow is denied again
+          ansible.builtin.include_tasks: tasks/fgt_policy_lookup.yml
+          vars:
+            _lk: { srcintf: "{{ _intent.srcintf }}", src: "{{ _intent.src.ip }}", dst: "{{ _intent.dst.ip }}", protocol: "{{ _intent.protocol }}", port: "{{ _intent.port }}" }
+
+        - name: Record the rollback on the change
+          servicenow.itsm.change_request:
+            sys_id: "{{ change_sys_id }}"
+            other:
+              work_notes: |
+                [AAP] POST-CHECK FAILED - AUTOMATIC ROLLBACK EXECUTED
+                Reason: {{ ansible_failed_result.msg | default(ansible_failed_result) }}
+                Removed: policy {{ _intent.policyid }} and the objects created by this change.
+                Verification after rollback: policy lookup = {{ 'implicit deny (restored)' if (_lookup.policy_id | int) == 0 else 'policy ' ~ _lookup.policy_id }}
+
+        - name: Stop - the workflow failure path closes the change
+          ansible.builtin.fail:
+            msg: "Implementation of {{ change_number }} failed and was rolled back."
+
+    - name: Record the post-check evidence
+      ansible.builtin.set_fact:
+        _post_evidence: |
+          POST-CHECK EVIDENCE ({{ now(utc=true).strftime('%Y-%m-%d %H:%M:%S') }} UTC)
+          - Config diff: only policy {{ _intent.policyid }} ({{ _intent.name }}) added
+          - FortiGate policy lookup: matched policy {{ _lookup.policy_id }}
+          - Live TCP test from {{ _conn.host or 'n/a' }}: {{ ('CONNECTED' if _conn.ok else 'blocked') if _conn.tested else 'not run' }}
+          Diff:
+          {{ _diff.diff_lines | default([]) | join('\n') }}
+
+    - name: Change -> Review with evidence
+      ansible.builtin.include_tasks: tasks/snow_change_to.yml
+      vars:
+        _chg_sys_id: "{{ change_sys_id }}"
+        _target: review
+        _note: "{{ _post_evidence }}"

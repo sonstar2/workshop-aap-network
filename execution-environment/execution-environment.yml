@@ -1,0 +1,34 @@
+---
+# Build (from this directory):
+#   export ANSIBLE_GALAXY_SERVER_AUTOMATION_HUB_TOKEN=<offline token>
+#   ansible-builder build -t <registry>/network-demo-ee:1.0 \
+#     --build-arg ANSIBLE_GALAXY_SERVER_AUTOMATION_HUB_TOKEN
+#   podman push <registry>/network-demo-ee:1.0
+version: 3
+
+images:
+  base_image:
+    name: registry.redhat.io/ansible-automation-platform-27/ee-minimal-rhel9:latest
+
+build_arg_defaults:
+  ANSIBLE_GALAXY_CLI_COLLECTION_OPTS: "--no-cache"
+
+dependencies:
+  galaxy: requirements.yml
+  python: requirements.txt
+  system: bindep.txt
+  exclude:
+    all_from_collections:
+      - ansible.eda
+
+additional_build_files:
+  - src: ansible.cfg
+    dest: configs
+
+additional_build_steps:
+  prepend_galaxy:
+    - COPY _build/configs/ansible.cfg /etc/ansible/ansible.cfg
+    - ARG ANSIBLE_GALAXY_SERVER_AUTOMATION_HUB_TOKEN
+
+options:
+  package_manager_path: /usr/bin/microdnf

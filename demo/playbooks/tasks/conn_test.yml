@@ -1,0 +1,31 @@
+---
+# Real traffic test from the source endpoint (when it is a lab container in the inventory),
+# run with docker exec on the containerlab host. The packets really cross the FortiGate.
+# In: _ct {src_ip, dst_ip, port, protocol, expect (true|false)}. Out: _conn {tested, ok, host}
+- name: Find the inventory host that owns the source IP
+  ansible.builtin.set_fact:
+    _ct_host: >-
+      {{ groups['all'] | map('extract', hostvars) | selectattr('private_ip', 'defined')
+         | selectattr('private_ip', 'equalto', _ct.src_ip) | map(attribute='inventory_hostname')
+         | first | default('') }}
+
+- name: "TCP connect {{ _ct.src_ip }} -> {{ _ct.dst_ip }}:{{ _ct.port }} (expect {{ 'open' if _ct.expect else 'blocked' }})"
+  ansible.builtin.command: >-
+    docker exec {{ hostvars[_ct_host].container }}
+    python3 -c "import socket; socket.create_connection(('{{ _ct.dst_ip }}', {{ _ct.port }}), 3)"
+  delegate_to: "{{ lab_inventory_host }}"
+  become: true
+  register: _ct_run
+  changed_when: false
+  failed_when: false
+  until: (_ct_run.rc == 0) == (_ct.expect | bool)
+  retries: "{{ 5 if _ct.expect | bool else 1 }}"
+  delay: 3
+  when: _ct_host | length > 0 and _ct.protocol == 'tcp'
+
+- name: Record the result
+  ansible.builtin.set_fact:
+    _conn:
+      tested: "{{ _ct_run.rc is defined }}"
+      ok: "{{ (_ct_run.rc | default(1)) == 0 }}"
+      host: "{{ _ct_host }}"

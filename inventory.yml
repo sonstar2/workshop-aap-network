@@ -1,0 +1,9 @@
+---
+# Local inventory for the 0-lab_setup plays (AAP ignores this; it passes its own inventory).
+# localhost uses the Python that runs ansible-playbook, so boto3/botocore/netaddr installed
+# alongside Ansible are found (instead of whatever python3 interpreter discovery picks).
+all:
+  hosts:
+    localhost:
+      ansible_connection: local
+      ansible_python_interpreter: "{{ ansible_playbook_python }}"

@@ -1,0 +1,93 @@
+---
+# ServiceNow PDI: "Firewall Access Request" catalog item + variables (Table API, idempotent).
+# Ordering it creates an RITM (sc_req_item, state 1 = Open); EDA polls for those.
+- name: Configure ServiceNow
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+    - ../vars/secrets.yml
+  environment:
+    SN_HOST: "{{ snow_instance_url }}"
+    SN_USERNAME: "{{ snow_username }}"
+    SN_PASSWORD: "{{ vault_snow_password }}"
+  vars:
+    _variables:
+      - { name: app_name, question: Application name, type: 6, order: 100, mandatory: true, default: Payments }
+      - { name: source, question: "Source (NetBox name or IP)", type: 6, order: 200, mandatory: true, default: app-web }
+      - { name: destination, question: "Destination (NetBox name or IP)", type: 6, order: 300, mandatory: true, default: db-prod }
+      - { name: protocol, question: Protocol, type: 5, order: 400, mandatory: true, default: tcp, choices: [tcp, udp] }
+      - { name: port, question: "Destination port", type: 6, order: 500, mandatory: true, default: "5432" }
+      - { name: justification, question: Business justification, type: 2, order: 600, mandatory: true, default: "" }
+
+  tasks:
+    - name: Load generated values
+      ansible.builtin.import_tasks: tasks/load_generated.yml
+
+    - name: debug 
+      debug: 
+        msg: "{{ snow_instance_url }}, {{ snow_username }}, {{ vault_snow_password }}"
+  
+    - name: Wake check - the PDI answers (wake it at developer.servicenow.com if this fails)
+      servicenow.itsm.api_info:
+        resource: sys_user
+        sysparm_query: "user_name={{ snow_username }}"
+
+    - name: Find the Service Catalog
+      servicenow.itsm.api_info:
+        resource: sc_catalog
+        sysparm_query: "title=Service Catalog"
+      register: _catalog
+
+    - name: Category "Network Security"
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../demo/playbooks/tasks/snow_upsert.yml"
+      vars:
+        _sn_table: sc_category
+        _sn_query: "title=Network Security^sc_catalog={{ _catalog.record[0].sys_id }}"
+        _sn_data:
+          title: Network Security
+          sc_catalog: "{{ _catalog.record[0].sys_id }}"
+          description: Firewall and network access requests (fulfilled by Ansible Automation Platform)
+          active: "true"
+
+    - name: Remember the category
+      ansible.builtin.set_fact:
+        _category: "{{ _sn_rec.sys_id }}"
+
+    - name: Catalog item
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../demo/playbooks/tasks/snow_upsert.yml"
+      vars:
+        _sn_table: sc_cat_item
+        _sn_query: "name={{ v_snow_catalog_item_name }}"
+        _sn_data:
+          name: "{{ v_snow_catalog_item_name }}"
+          short_description: Request network access between two systems. Validated, implemented and tested automatically.
+          description: >-
+            Submitted requests are validated against NetBox (source of truth) and security guardrails,
+            raised as a change, implemented on the FortiGate by Red Hat Ansible Automation Platform,
+            tested, and closed with evidence.
+          sc_catalogs: "{{ _catalog.record[0].sys_id }}"
+          category: "{{ _category }}"
+          active: "true"
+
+    - name: Remember the catalog item
+      ansible.builtin.set_fact:
+        _cat_item: "{{ _sn_rec.sys_id }}"
+
+    - name: Variables
+      ansible.builtin.include_tasks: tasks/snow_variable.yml
+      loop: "{{ _variables }}"
+      loop_control:
+        loop_var: _var
+        label: "{{ _var.name }}"
+
+    - name: Save the catalog item id
+      ansible.builtin.include_tasks: tasks/save_generated.yml
+      vars:
+        _generated_updates:
+          g_snow_cat_item_sys_id: "{{ _cat_item }}"
+
+    - name: Show the catalog item
+      ansible.builtin.debug:
+        msg: "{{ snow_instance_url }}/sp?id=sc_cat_item&sys_id={{ _cat_item }}"

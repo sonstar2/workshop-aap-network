@@ -1,0 +1,24 @@
+---
+# One FortiGate interface + its IP in NetBox. In: _if {name, alias, ip}, _fgt_id
+- name: "Interface {{ _if.name }}"
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../demo/playbooks/tasks/nb_ensure.yml"
+  vars:
+    _nb_endpoint: dcim/interfaces
+    _nb_query: { device_id: "{{ _fgt_id }}", name: "{{ _if.name }}" }
+    _nb_data: { device: "{{ _fgt_id | int }}", name: "{{ _if.name }}", type: virtual, description: "{{ _if.alias }}" }
+
+- name: Remember the interface id
+  ansible.builtin.set_fact:
+    _if_id: "{{ _nb_obj.id }}"
+
+- name: "IP {{ _if.ip }} on {{ _if.name }}"
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../demo/playbooks/tasks/nb_ensure.yml"
+  vars:
+    _nb_endpoint: ipam/ip-addresses
+    _nb_query: { address: "{{ _if.ip }}" }
+    _nb_data:
+      address: "{{ _if.ip }}"
+      status: active
+      dns_name: "{{ v_fgt_hostname }}-{{ _if.name }}"
+      assigned_object_type: dcim.interface
+      assigned_object_id: "{{ _if_id | int }}"

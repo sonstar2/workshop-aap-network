@@ -1,0 +1,13 @@
+0-lab_setup/vars/common.yml
+0-lab_setup/vars/secrets.yml
+0-lab_setup/vars/generated.yml
+0-lab_setup/files/demo_key
+0-lab_setup/files/demo_key.pub
+0-lab_setup/files/*.lic
+collections/ansible_collections/
+execution-environment/context/
+decision-environment/context/
+*.retry
+.DS_Store
+__pycache__
+0-lab_setup/vars/common.yml.bak

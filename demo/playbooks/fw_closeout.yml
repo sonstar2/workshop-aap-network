@@ -1,0 +1,55 @@
+---
+# Workflow node 5 (success) - "FW - Close Out"
+#   NetBox rule -> active (+ journal), change -> Closed (successful), RITM -> Closed Complete.
+- name: FW - Close Out
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/demo.yml
+
+  tasks:
+    - name: Mark the NetBox Firewall Rule active
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/{{ nb_rule_id }}/"
+        method: PATCH
+        headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+        body_format: json
+        body: { rule_status: active }
+      register: _rule
+
+    - name: Journal entry on the firewall device
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/extras/journal-entries/"
+        method: POST
+        headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+        body_format: json
+        body:
+          assigned_object_type: dcim.device
+          assigned_object_id: "{{ _rule.json.device.id }}"
+          kind: success
+          comments: >-
+            Firewall Rule **{{ _rule.json.rule_name }}** (policy {{ _rule.json.policy_id }}) implemented and
+            verified by AAP. Change {{ change_number }}, request {{ ritm_number }}.
+        status_code: 201
+      failed_when: false
+
+    - name: Close the change as successful
+      ansible.builtin.include_tasks: tasks/snow_change_to.yml
+      vars:
+        _chg_sys_id: "{{ change_sys_id }}"
+        _target: closed
+        _close_code: successful
+        _close_notes: >-
+          Implemented and verified automatically by Red Hat Ansible Automation Platform.
+          NetBox Firewall Rule {{ _rule.json.rule_name }} is now active (source of truth updated).
+
+    - name: Close the request item
+      ansible.builtin.include_tasks: tasks/snow_ritm_update.yml
+      vars:
+        _ritm_sys_id: "{{ ritm_sys_id }}"
+        _ritm_state: 3
+        _note: |
+          [AAP] Done. {{ fw_request.source }} can now reach {{ fw_request.destination }} on {{ fw_request.protocol | upper }}/{{ fw_request.port }}.
+          Change {{ change_number }} closed successful with pre- and post-check evidence.
+          The rule is recorded in NetBox ({{ _rule.json.rule_name }}) and protected by drift detection.

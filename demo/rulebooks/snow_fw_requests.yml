@@ -1,0 +1,30 @@
+---
+# New "Firewall Access Request" RITMs in ServiceNow -> FW Change - E2E workflow.
+# Vars (activation extra_vars / EDA credential): snow_host, snow_username, snow_password,
+#   snow_cat_item_sys_id, aap_organization_name.
+# The workflow sets the RITM to Work in Progress at once; the throttle stops the
+# record's own updates from re-triggering it.
+- name: ServiceNow firewall requests
+  hosts: all
+  sources:
+    - name: Poll new Firewall Access Request items
+      servicenow.itsm.records:
+        instance:
+          host: "{{ snow_host }}"
+          username: "{{ snow_username }}"
+          password: "{{ snow_password }}"
+        table: sc_req_item
+        sysparm_query: "cat_item={{ snow_cat_item_sys_id }}^state=1"
+        interval: 10
+
+  rules:
+    - name: Launch the firewall change workflow
+      condition: event.sys_id is defined and event.state == "1"
+      throttle:
+        once_within: 10 minutes
+        group_by_attributes:
+          - event.sys_id
+      action:
+        run_workflow_template:
+          name: FW Change - E2E
+          organization: "{{ aap_organization_name }}"

@@ -1,0 +1,278 @@
+---
+# NetBox = network source of truth.
+#   1. netbox-docker (pinned) on the lab host with the NetBox Labs Custom Objects plugin baked in
+#   2. superuser + API token
+#   3. Firewall Rule custom object type (portable schema apply)
+#   4. seed: site, FortiGate device + interfaces, prefixes, app-web / db-prod IPs
+- name: Load the environment
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+    - ../vars/secrets.yml
+  tasks:
+    - name: Load generated values
+      ansible.builtin.import_tasks: tasks/load_generated.yml
+    - name: Build the inventory
+      ansible.builtin.import_tasks: tasks/add_hosts.yml
+
+- name: Install NetBox with the Custom Objects plugin
+  hosts: lab
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+    - ../vars/secrets.yml
+  vars:
+    _nb_dir: /opt/netbox-docker
+    _nb_image: "netboxcommunity/netbox:{{ v_netbox_image_tag }}-co"
+  tasks:
+    # Docker and git were installed on the lab host by 02_deploy_lab.yml
+    - name: Clone netbox-docker
+      ansible.builtin.git:
+        repo: https://github.com/netbox-community/netbox-docker.git
+        dest: "{{ _nb_dir }}"
+        version: "{{ v_netbox_docker_release }}"
+        force: true
+
+    - name: Write the plugin files
+      ansible.builtin.copy:
+        dest: "{{ _nb_dir }}/{{ item.name }}"
+        content: "{{ item.content }}"
+        mode: "0644"
+      loop:
+        - name: plugin_requirements.txt
+          content: "{{ v_netbox_custom_objects_pkg }}\n"
+        - name: Dockerfile-Plugins
+          content: |
+            FROM docker.io/netboxcommunity/netbox:{{ v_netbox_image_tag }}
+            COPY ./plugin_requirements.txt /opt/netbox/
+            RUN /usr/local/bin/uv pip install -r /opt/netbox/plugin_requirements.txt
+        - name: configuration/plugins.py
+          content: |
+            PLUGINS = ["netbox_custom_objects"]
+        # Every service uses ${VERSION}; point it at the locally built plugin image.
+        - name: .env
+          content: |
+            VERSION={{ v_netbox_image_tag }}-co
+        - name: docker-compose.override.yml
+          content: |
+            services:
+              netbox:
+                ports:
+                  - "{{ v_port_netbox }}:8080"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Build the NetBox image with the plugin
+      ansible.builtin.command:
+        cmd: docker build -f Dockerfile-Plugins -t {{ _nb_image }} .
+        chdir: "{{ _nb_dir }}"
+      register: _build
+      changed_when: "'CACHED' not in _build.stderr"
+
+    # First start runs every NetBox + plugin migration, which takes longer than compose's health window.
+    # So: start NetBox alone, wait for the login page ourselves, then start the worker (it needs NetBox healthy).
+    - name: Start NetBox (without the worker)
+      ansible.builtin.command:
+        cmd: docker compose up -d netbox
+        chdir: "{{ _nb_dir }}"
+      changed_when: false
+
+    - name: Wait for NetBox to finish migrations and answer (up to 15 minutes)
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ v_port_netbox }}/login/"
+      register: _up
+      until: _up.status | default(0) == 200
+      retries: 90
+      delay: 10
+
+    - name: Wait for Docker to mark NetBox healthy (the worker depends on it)
+      ansible.builtin.command: docker inspect -f '{{ '{{' }}.State.Health.Status{{ '}}' }}' netbox-docker-netbox-1
+      register: _health
+      until: _health.stdout | trim == 'healthy'
+      retries: 30
+      delay: 5
+      changed_when: false
+
+    - name: Start the NetBox worker
+      ansible.builtin.command:
+        cmd: docker compose up -d
+        chdir: "{{ _nb_dir }}"
+      changed_when: false
+
+    - name: Create the superuser (ignored when it exists)
+      ansible.builtin.command:
+        cmd: >-
+          docker compose exec -T
+          -e DJANGO_SUPERUSER_USERNAME={{ v_netbox_admin_user }}
+          -e DJANGO_SUPERUSER_EMAIL=admin@example.com
+          -e DJANGO_SUPERUSER_PASSWORD={{ vault_netbox_admin_password | quote }}
+          netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py createsuperuser --noinput
+        chdir: "{{ _nb_dir }}"
+      register: _su
+      changed_when: _su.rc == 0
+      failed_when: _su.rc != 0 and 'already taken' not in _su.stderr
+      no_log: true
+
+- name: Token, Firewall Rule type and seed data
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+    - ../vars/secrets.yml
+  vars:
+    netbox_url: "http://{{ g_lab_public_ip }}:{{ v_port_netbox }}"
+  tasks:
+    - name: Test the stored token
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/status/"
+        headers: { Authorization: "{{ g_netbox_auth_header }}" }
+      register: _tok_test
+      failed_when: false
+      when: g_netbox_auth_header is defined
+
+    - name: Provision a token
+      when: g_netbox_auth_header is not defined or (_tok_test.status | default(0)) != 200
+      block:
+        - name: POST /api/users/tokens/provision/
+          ansible.builtin.uri:
+            url: "{{ netbox_url }}/api/users/tokens/provision/"
+            method: POST
+            body_format: json
+            body:
+              username: "{{ v_netbox_admin_user }}"
+              password: "{{ vault_netbox_admin_password }}"
+              description: Ansible Automation Platform
+            status_code: [200, 201]
+          register: _prov
+          no_log: true
+
+        # v2 tokens (NetBox 4.5+): "Bearer nbt_<key>.<token>"; v1 fallback: "Token <token>"
+        - name: Save the auth header
+          ansible.builtin.include_tasks: tasks/save_generated.yml
+          vars:
+            _generated_updates:
+              g_netbox_auth_header: >-
+                {{ ('Bearer nbt_' ~ _prov.json.key ~ '.' ~ _prov.json.token)
+                   if (_prov.json.version | default(1) | int) == 2
+                   else ('Token ' ~ (_prov.json.token | default(_prov.json.key))) }}
+
+    - name: Use the token for the rest of this play
+      ansible.builtin.set_fact:
+        netbox_auth_header: "{{ g_netbox_auth_header }}"
+
+    - name: Apply the Firewall Rule custom object schema
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/plugins/custom-objects/schema/apply/"
+        method: POST
+        headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+        body_format: json
+        body:
+          allow_destructive: false
+          schema: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../demo/files/firewall_rule_schema.yml') | from_yaml }}"
+      register: _schema
+
+    - name: Seed site, vendor, roles and platform
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../demo/playbooks/tasks/nb_ensure.yml"
+      vars:
+        _nb_endpoint: "{{ item.ep }}"
+        _nb_query: { slug: "{{ item.data.slug }}" }
+        _nb_data: "{{ item.data }}"
+      loop:
+        - { ep: dcim/sites, data: { name: AWS Demo, slug: "{{ v_netbox_site }}", status: active } }
+        - { ep: dcim/manufacturers, data: { name: Fortinet, slug: fortinet } }
+        - { ep: dcim/device-roles, data: { name: Firewall, slug: firewall, color: ee0000 } }
+        - { ep: dcim/platforms, data: { name: FortiOS, slug: fortios } }
+      loop_control:
+        label: "{{ item.ep }}"
+
+    - name: Look up ids
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/{{ item }}"
+        headers: { Authorization: "{{ netbox_auth_header }}" }
+      loop:
+        - "dcim/sites/?slug={{ v_netbox_site }}"
+        - dcim/manufacturers/?slug=fortinet
+        - dcim/device-roles/?slug=firewall
+        - dcim/platforms/?slug=fortios
+      register: _ids
+
+    - name: Index ids
+      ansible.builtin.set_fact:
+        _site_id: "{{ _ids.results[0].json.results[0].id }}"
+        _mfr_id: "{{ _ids.results[1].json.results[0].id }}"
+        _role_id: "{{ _ids.results[2].json.results[0].id }}"
+        _platform_id: "{{ _ids.results[3].json.results[0].id }}"
+
+    - name: Device type
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../demo/playbooks/tasks/nb_ensure.yml"
+      vars:
+        _nb_endpoint: dcim/device-types
+        _nb_query: { slug: fortigate-vm64-aws }
+        _nb_data: { manufacturer: "{{ _mfr_id | int }}", model: FortiGate-VM64-AWS, slug: fortigate-vm64-aws }
+
+    - name: Remember the device type id
+      ansible.builtin.set_fact:
+        _dt_id: "{{ _nb_obj.id }}"
+
+    - name: FortiGate device
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../demo/playbooks/tasks/nb_ensure.yml"
+      vars:
+        _nb_endpoint: dcim/devices
+        _nb_query: { name: "{{ v_fgt_hostname }}" }
+        _nb_data:
+          name: "{{ v_fgt_hostname }}"
+          device_type: "{{ _dt_id | int }}"
+          role: "{{ _role_id | int }}"
+          site: "{{ _site_id | int }}"
+          platform: "{{ _platform_id | int }}"
+          status: active
+          comments: "FortiGate-VM {{ v_fortios_version }} (KVM) in containerlab on {{ g_lab_instance_id }}"
+
+    - name: Remember the device id
+      ansible.builtin.set_fact:
+        _fgt_id: "{{ _nb_obj.id }}"
+
+    - name: Prefixes
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../demo/playbooks/tasks/nb_ensure.yml"
+      vars:
+        _nb_endpoint: ipam/prefixes
+        _nb_query: { prefix: "{{ item.prefix }}" }
+        _nb_data: { prefix: "{{ item.prefix }}", status: active, description: "{{ item.desc }}" }
+      loop:
+        - { prefix: "{{ (v_fgt_mgmt_ip ~ '/24') | ansible.utils.ipaddr('network/prefix') }}", desc: fortigate-mgmt }
+        - { prefix: "{{ v_app_subnet_cidr }}", desc: app-tier }
+        - { prefix: "{{ v_db_subnet_cidr }}", desc: db-tier }
+      loop_control:
+        label: "{{ item.prefix }}"
+
+    - name: FortiGate interfaces and their IPs
+      ansible.builtin.include_tasks: tasks/nb_interface.yml
+      loop:
+        - { name: port1, alias: mgmt, ip: "{{ v_fgt_mgmt_ip }}/24" }
+        - { name: port2, alias: app-tier, ip: "{{ v_fgt_port2_ip }}/{{ v_app_subnet_cidr | ansible.utils.ipaddr('prefix') }}" }
+        - { name: port3, alias: db-tier, ip: "{{ v_fgt_port3_ip }}/{{ v_db_subnet_cidr | ansible.utils.ipaddr('prefix') }}" }
+      loop_control:
+        loop_var: _if
+        label: "{{ _if.name }}"
+
+    - name: Application endpoints (requestable in ServiceNow by name)
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../demo/playbooks/tasks/nb_ensure.yml"
+      vars:
+        _nb_endpoint: ipam/ip-addresses
+        _nb_query: { address: "{{ item.ip }}" }
+        _nb_data: { address: "{{ item.ip }}", dns_name: "{{ item.name }}", status: active, description: "{{ item.desc }}" }
+      loop:
+        - { name: app-web, ip: "{{ v_app_ip }}/32", desc: "Web application tier (RHEL 9)" }
+        - { name: db-prod, ip: "{{ v_db_ip }}/32", desc: "Production PostgreSQL (RHEL 9)" }
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Show NetBox
+      ansible.builtin.debug:
+        msg:
+          - "NetBox: {{ netbox_url }}  (user {{ v_netbox_admin_user }})"
+          - "Firewall Rules: {{ netbox_url }}/plugins/custom-objects/firewall-rule/"
+          - "Schema apply: {{ _schema.json | default({}) | to_json | truncate(200) }}"

@@ -1,0 +1,25 @@
+---
+# Idempotent "get or create" against the NetBox REST API.
+# In:  _nb_endpoint (e.g. dcim/sites), _nb_query (dict filter), _nb_data (dict body)
+#      netbox_url, netbox_auth_header
+# Out: _nb_obj (the existing or created object)
+- name: "Look up {{ _nb_endpoint }} {{ _nb_query }}"
+  ansible.builtin.uri:
+    url: "{{ netbox_url }}/api/{{ _nb_endpoint }}/?{{ _nb_query | urlencode }}"
+    headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+  register: _nb_get
+
+- name: "Create {{ _nb_endpoint }}"
+  ansible.builtin.uri:
+    url: "{{ netbox_url }}/api/{{ _nb_endpoint }}/"
+    method: POST
+    headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+    body_format: json
+    body: "{{ _nb_data }}"
+    status_code: 201
+  register: _nb_post
+  when: _nb_get.json.count == 0
+
+- name: Return the object
+  ansible.builtin.set_fact:
+    _nb_obj: "{{ _nb_post.json if _nb_get.json.count == 0 else _nb_get.json.results[0] }}"

@@ -1,0 +1,34 @@
+---
+# Resolve a requested name/IP/CIDR to exactly one NetBox IP address or prefix.
+# In: _query. Out: _ep (see nb_ep_build.yml). Fails if not found in NetBox.
+- name: "Resolve '{{ _query }}' in NetBox"
+  ansible.builtin.uri:
+    url: "{{ netbox_url }}/api/{{ item.ep }}/?{{ {item.key: _query} | urlencode }}"
+    headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+  loop:
+    - { ep: ipam/prefixes, key: prefix, kind: prefix, when: "{{ '/' in _query }}" }
+    - { ep: ipam/ip-addresses, key: address, kind: ipaddress, when: "{{ (_query | ansible.utils.ipaddr) not in [false, none] }}" }
+    - { ep: ipam/ip-addresses, key: dns_name, kind: ipaddress, when: "{{ (_query | ansible.utils.ipaddr) in [false, none] }}" }
+    - { ep: ipam/prefixes, key: description, kind: prefix, when: "{{ (_query | ansible.utils.ipaddr) in [false, none] }}" }
+  loop_control:
+    label: "{{ item.ep }}?{{ item.key }}={{ _query }}"
+  when: item.when | bool
+  register: _nb_lookups
+
+- name: Pick the first match
+  ansible.builtin.set_fact:
+    _nb_hit: >-
+      {{ _nb_lookups.results | selectattr('json', 'defined')
+         | selectattr('json.count', 'gt', 0) | first | default({}) }}
+
+- name: Require the endpoint to exist in the source of truth
+  ansible.builtin.assert:
+    that: _nb_hit | length > 0
+    fail_msg: "'{{ _query }}' is not a known IP address or prefix in NetBox (source of truth)."
+    quiet: true
+
+- name: Normalise
+  ansible.builtin.include_tasks: nb_ep_build.yml
+  vars:
+    _nb_kind: "{{ _nb_hit.item.kind }}"
+    _nb_o: "{{ _nb_hit.json.results[0] }}"

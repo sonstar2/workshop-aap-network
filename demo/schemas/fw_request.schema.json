@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Firewall access request",
+  "type": "object",
+  "required": ["app_name", "source", "destination", "protocol", "port", "justification"],
+  "properties": {
+    "app_name":      { "type": "string", "minLength": 2, "maxLength": 40 },
+    "source":        { "type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9._/-]+$" },
+    "destination":   { "type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9._/-]+$" },
+    "protocol":      { "type": "string", "enum": ["tcp", "udp"] },
+    "port":          { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "justification": { "type": "string", "minLength": 10 }
+  },
+  "additionalProperties": true
+}

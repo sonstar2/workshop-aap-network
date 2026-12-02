@@ -1,0 +1,41 @@
+config system global
+    set hostname "{{ v_fgt_hostname }}"
+    set admintimeout 60
+end
+config system console
+    set output standard
+end
+config system admin
+    edit "admin"
+        set ssh-public-key1 "{{ (lookup('ansible.builtin.file', lab_dir | default(playbook_dir ~ '/..') ~ '/files/demo_key.pub').split(' '))[0:2] | join(' ') }}"
+    next
+end
+config system interface
+    edit "port2"
+        set alias "app-tier"
+        set mode static
+        set ip {{ v_fgt_port2_ip }} {{ v_app_subnet_cidr | ansible.utils.ipaddr('netmask') }}
+        set allowaccess ping
+    next
+    edit "port3"
+        set alias "db-tier"
+        set mode static
+        set ip {{ v_fgt_port3_ip }} {{ v_db_subnet_cidr | ansible.utils.ipaddr('netmask') }}
+        set allowaccess ping
+    next
+end
+config system api-user
+    edit "{{ v_fgt_api_user }}"
+        set comments "Ansible Automation Platform"
+        set accprofile "super_admin"
+        set vdom "root"
+        config trusthost
+{# vrnetlab passes management traffic through transparently, so the FortiGate sees the real client IPs #}
+{% for cidr in v_mgmt_cidrs %}
+            edit {{ loop.index }}
+                set ipv4-trusthost {{ cidr | ansible.utils.ipaddr('network') }} {{ cidr | ansible.utils.ipaddr('netmask') }}
+            next
+{% endfor %}
+        end
+    next
+end

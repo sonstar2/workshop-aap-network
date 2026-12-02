@@ -1,0 +1,66 @@
+---
+# Drift workflow node 1 - "FW Drift - Detect"
+# Triggered by the FortiGate config-change webhook (EDA event stream) or on a schedule.
+# Compares FortiGate policies on the managed interfaces with the active NetBox Firewall Rules.
+# Drift -> ServiceNow incident with the diff; facts passed to the remediation node.
+- name: FW Drift - Detect
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/demo.yml
+  vars:
+    drift_trigger: {}
+
+  tasks:
+    - name: Intended state (NetBox)
+      ansible.builtin.include_tasks: tasks/nb_active_intents.yml
+
+    - name: Running state (FortiGate)
+      ansible.builtin.include_tasks: tasks/fgt_running_state.yml
+
+    - name: Compare
+      ansible.builtin.include_tasks: tasks/drift_compare.yml
+
+    - name: Show the diff (intended -> running)
+      ansible.utils.fact_diff:
+        before: "{{ _drift.intended }}"
+        after: "{{ _drift.running }}"
+      register: _diff
+
+    - name: No drift
+      ansible.builtin.debug:
+        msg: "{{ fgt_device_name }} matches NetBox ({{ _intents | length }} managed rule(s))."
+      when: not _drift.found
+
+    - name: Open an incident
+      servicenow.itsm.incident:
+        state: new
+        impact: medium
+        urgency: medium
+        short_description: "Firewall drift on {{ fgt_device_name }}: running config differs from NetBox"
+        description: |
+          AAP detected configuration drift on {{ fgt_device_name }}.
+          Trigger: {{ ('FortiGate change by user ' ~ drift_trigger.user ~ ' (' ~ drift_trigger.cfgpath | default('') ~ ' ' ~ drift_trigger.cfgobj | default('') ~ ')') if drift_trigger.user is defined else 'scheduled check' }}
+
+          Changed policies   : {{ _drift.changed | join(', ') or '-' }}
+          Missing policies   : {{ _drift.missing | join(', ') or '-' }}
+          Unexpected policies: {{ _drift.unexpected | join(', ') or '-' }}
+          Changed objects    : {{ _drift.objects | join(', ') or '-' }}
+
+          Diff (- intended in NetBox, + running on the FortiGate):
+          {{ _diff.diff_lines | default([]) | join('\n') }}
+
+          AAP will restore the intended state automatically.
+        other:
+          category: network
+      register: _inc
+      when: _drift.found
+
+    - name: Pass the drift to the remediation node
+      ansible.builtin.set_stats:
+        data:
+          drift_found: "{{ _drift.found }}"
+          drift_unexpected: "{{ _drift.unexpected }}"
+          incident_sys_id: "{{ _inc.record.sys_id | default('') }}"
+          incident_number: "{{ _inc.record.number | default('') }}"

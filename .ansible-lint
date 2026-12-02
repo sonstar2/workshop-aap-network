@@ -1,0 +1,14 @@
+---
+# Cosmetic rules relaxed for demo readability; servicenow.itsm reads SN_HOST/SN_USERNAME/SN_PASSWORD from env.
+skip_list:
+  - name[template]
+  - yaml[line-length]
+  - role-name
+  - no-relative-paths
+warn_list:
+  - args[module]
+  - load-failure
+exclude_paths:
+  - collections/ansible_collections/
+  - execution-environment/context/
+  - decision-environment/context/

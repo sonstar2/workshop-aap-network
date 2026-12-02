@@ -1,0 +1,23 @@
+---
+# Decision environment for the two rulebooks.
+# servicenow.itsm provides the servicenow.itsm.records event source.
+# ansible.eda (event streams / webhook, run_workflow_template) ships in de-minimal.
+#   ansible-builder build -f decision-environment.yml -t <registry>/network-demo-de:1.0
+version: 3
+
+images:
+  base_image:
+    name: registry.redhat.io/ansible-automation-platform-27/de-minimal-rhel9:latest
+
+dependencies:
+  galaxy:
+    collections:
+      - name: servicenow.itsm
+  python:
+    - requests
+  exclude:
+    all_from_collections:
+      - ansible.eda
+
+options:
+  package_manager_path: /usr/bin/microdnf

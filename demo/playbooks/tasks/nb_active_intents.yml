@@ -1,0 +1,19 @@
+---
+# All active NetBox Firewall Rules for this firewall, rendered as intents. Out: _intents (list)
+- name: Read active Firewall Rules from NetBox
+  ansible.builtin.uri:
+    url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/?rule_status=active&limit=500"
+    headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+  register: _active_rules
+
+- name: Start with no intents
+  ansible.builtin.set_fact:
+    _intents: []
+
+- name: Render each rule
+  ansible.builtin.include_tasks: nb_intent_append.yml
+  loop: "{{ _active_rules.json.results | selectattr('rule_status', 'equalto', 'active')
+            | selectattr('device.name', 'equalto', fgt_device_name) | list }}"
+  loop_control:
+    loop_var: _rule
+    label: "{{ _rule.rule_name }}"

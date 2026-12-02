@@ -1,0 +1,31 @@
+---
+# One state transition. In: _step, _chg_sys_id, ansible_loop.last, _note, _close_code, _close_notes
+- name: Approve pending approvals (mirrors the AAP approval into ServiceNow)
+  when: _step == 'scheduled'
+  block:
+    - name: Find requested approvals
+      servicenow.itsm.api_info:
+        resource: sysapproval_approver
+        sysparm_query: "sysapproval={{ _chg_sys_id }}^state=requested"
+      register: _approvals
+
+    - name: Approve them
+      servicenow.itsm.api:
+        resource: sysapproval_approver
+        action: patch
+        sys_id: "{{ item.sys_id }}"
+        data: { state: approved, comments: "Approved in Red Hat Ansible Automation Platform workflow approval." }
+      loop: "{{ _approvals.record }}"
+      loop_control:
+        label: "{{ item.sys_id }}"
+
+- name: "Change -> {{ _step }}"
+  servicenow.itsm.change_request:
+    sys_id: "{{ _chg_sys_id }}"
+    state: "{{ _step }}"
+    assignment_group: "{{ snow_assignment_group }}"
+    close_code: "{{ _close_code | default(omit) if _step == 'closed' else omit }}"
+    close_notes: "{{ _close_notes | default(omit) if _step == 'closed' else omit }}"
+    other: >-
+      {{ ({'approval': 'approved'} if _step == 'scheduled' else {})
+         | combine({'work_notes': _note} if (ansible_loop.last and _note is defined) else {}) }}

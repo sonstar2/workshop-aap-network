@@ -1,0 +1,22 @@
+---
+# Reset between rehearsals / sessions: runs the "Demo - Reset" job template in AAP and waits.
+- name: Reset the demo
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - vars/common.yml
+    - vars/secrets.yml
+  tasks:
+    - name: Launch Demo - Reset
+      ansible.controller.job_launch:
+        job_template: Demo - Reset
+        organization: "{{ aap_organization_name }}"
+        wait: true
+        timeout: 600
+        controller_host: "{{ aap_hostname }}"
+        controller_username: "{{ aap_username }}"
+        controller_password: "{{ vault_aap_password }}"
+        validate_certs: "{{ aap_validate_certs }}"
+- name: Smoke test
+  ansible.builtin.import_playbook: playbooks/08_smoke.yml

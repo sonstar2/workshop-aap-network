@@ -1,0 +1,63 @@
+# containerlab topology for the AAP network demo (rendered by 02_deploy_lab.yml)
+#   app-web 10.100.10.10 --eth1-- port2 [fgt-demo] port3 --eth1-- db-prod 10.100.20.10
+name: nwdemo
+
+mgmt:
+  network: nwdemo-mgmt
+  ipv4-subnet: 172.20.20.0/24
+
+topology:
+  nodes:
+    {{ v_fgt_hostname }}:
+      kind: fortinet_fortigate
+      image: {{ _fgt_image }}
+      mgmt-ipv4: 172.20.20.10
+      startup-config: fgt-startup.conf
+{% if _has_license %}
+      license: fortigate.lic
+{% endif %}
+      credentials:
+        username: admin
+        password: "{{ vault_fgt_admin_password }}"
+      dns:
+        servers: [1.1.1.1, 8.8.8.8]
+      env:
+        # VM UUID = FortiGate-VM identity for the FortiCare trial. Passed straight to QEMU:
+        # the vrnetlab image ignores the UUID variable, and no UUID means an all-zero identity.
+        QEMU_ADDITIONAL_ARGS: "-uuid {{ _fgt_uuid }}"
+        FTNT_ONBOARDING: "false"
+        # Permanent trial limit: 1 vCPU / 2 GiB (vrnetlab defaults to 2 vCPUs)
+        QEMU_SMP: "1"
+        QEMU_MEMORY: "2048"
+      ports:
+        - "{{ v_port_fgt_https }}:443"
+        - "{{ v_port_fgt_ssh }}:22"
+
+    app-web:
+      kind: linux
+      image: docker.io/library/python:3.12-alpine
+      mgmt-ipv4: 172.20.20.21
+      cap-add: [NET_ADMIN]
+      binds:
+        - status-page.py:/opt/status-page.py:ro
+      cmd: python3 /opt/status-page.py
+      exec:
+        - ip addr add {{ v_app_ip }}/{{ v_app_subnet_cidr | ansible.utils.ipaddr('prefix') }} dev eth1
+        - ip route add {{ v_db_subnet_cidr }} via {{ v_fgt_port2_ip }}
+      ports:
+        - "{{ v_port_status_page }}:8080"
+
+    db-prod:
+      kind: linux
+      image: docker.io/library/postgres:16-alpine
+      mgmt-ipv4: 172.20.20.22
+      cap-add: [NET_ADMIN]
+      env:
+        POSTGRES_PASSWORD: "{{ vault_fgt_admin_password }}"
+      exec:
+        - ip addr add {{ v_db_ip }}/{{ v_db_subnet_cidr | ansible.utils.ipaddr('prefix') }} dev eth1
+        - ip route add {{ v_app_subnet_cidr }} via {{ v_fgt_port3_ip }}
+
+  links:
+    - endpoints: ["{{ v_fgt_hostname }}:port2", "app-web:eth1"]
+    - endpoints: ["{{ v_fgt_hostname }}:port3", "db-prod:eth1"]

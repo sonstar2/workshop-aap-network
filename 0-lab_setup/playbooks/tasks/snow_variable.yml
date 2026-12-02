@@ -1,0 +1,31 @@
+---
+# One catalog variable (item_option_new) and its choices. In: _var, _cat_item
+- name: "Variable {{ _var.name }}"
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../demo/playbooks/tasks/snow_upsert.yml"
+  vars:
+    _sn_table: item_option_new
+    _sn_query: "cat_item={{ _cat_item }}^name={{ _var.name }}"
+    _sn_data:
+      cat_item: "{{ _cat_item }}"
+      name: "{{ _var.name }}"
+      question_text: "{{ _var.question }}"
+      type: "{{ _var.type | string }}"
+      order: "{{ _var.order | string }}"
+      mandatory: "{{ _var.mandatory | string | lower }}"
+      default_value: "{{ _var.default }}"
+      active: "true"
+
+- name: Remember the variable
+  ansible.builtin.set_fact:
+    _var_id: "{{ _sn_rec.sys_id }}"
+
+- name: "Choices for {{ _var.name }}"
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../demo/playbooks/tasks/snow_upsert.yml"
+  vars:
+    _sn_table: question_choice
+    _sn_query: "question={{ _var_id }}^value={{ _choice }}"
+    _sn_data: { question: "{{ _var_id }}", text: "{{ _choice | upper }}", value: "{{ _choice }}", order: "{{ (_idx + 1) * 100 }}" }
+  loop: "{{ _var.choices | default([]) }}"
+  loop_control:
+    loop_var: _choice
+    index_var: _idx

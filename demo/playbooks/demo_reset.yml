@@ -1,0 +1,85 @@
+---
+# "Demo - Reset": return to the starting point so the demo can be run again.
+#   FortiGate: remove every policy on the managed interfaces and the AAP-managed objects
+#   NetBox:    delete all Firewall Rules
+#   ServiceNow: close any still-open Firewall Access Request items (optional, snow_cat_item_sys_id)
+- name: Demo - Reset
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/demo.yml
+  vars:
+    snow_cat_item_sys_id: ""
+
+  tasks:
+    - name: Read the FortiGate
+      ansible.builtin.include_tasks: tasks/fgt_running_state.yml
+
+    - name: Delete policies on the managed interfaces
+      fortinet.fortios.fortios_firewall_policy:
+        vdom: "{{ fgt_vdom }}"
+        access_token: "{{ fgt_token }}"
+        state: absent
+        firewall_policy: { policyid: "{{ item | int }}" }
+      loop: "{{ _running.keys() | list }}"
+      delegate_to: "{{ fgt_inventory_host }}"
+
+    - name: Delete AAP-managed address objects
+      fortinet.fortios.fortios_firewall_address:
+        vdom: "{{ fgt_vdom }}"
+        access_token: "{{ fgt_token }}"
+        state: absent
+        firewall_address: { name: "{{ item.name }}" }
+      loop: "{{ _raw_addresses | selectattr('name', 'match', address_prefix) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+      delegate_to: "{{ fgt_inventory_host }}"
+
+    - name: Delete AAP-managed services
+      fortinet.fortios.fortios_firewall_service_custom:
+        vdom: "{{ fgt_vdom }}"
+        access_token: "{{ fgt_token }}"
+        state: absent
+        firewall_service_custom: { name: "{{ item.name }}" }
+      loop: "{{ _raw_services | selectattr('comment', 'defined') | selectattr('comment', 'equalto', 'Managed by AAP') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+      delegate_to: "{{ fgt_inventory_host }}"
+
+    - name: Read the NetBox Firewall Rules
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/?limit=500"
+        headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+      register: _rules
+
+    - name: Delete them
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/{{ item.id }}/"
+        method: DELETE
+        headers: { Authorization: "{{ netbox_auth_header }}" }
+        status_code: 204
+      loop: "{{ _rules.json.results }}"
+      loop_control:
+        label: "{{ item.rule_name }}"
+
+    - name: Find open Firewall Access Request items
+      servicenow.itsm.api_info:
+        resource: sc_req_item
+        sysparm_query: "cat_item={{ snow_cat_item_sys_id }}^active=true"
+      register: _open
+      when: snow_cat_item_sys_id | length > 0
+
+    - name: Close them
+      servicenow.itsm.api:
+        resource: sc_req_item
+        action: patch
+        sys_id: "{{ item.sys_id }}"
+        data: { state: "7", work_notes: "[AAP] Closed by demo reset." }
+      loop: "{{ _open.record | default([]) }}"
+      loop_control:
+        label: "{{ item.number }}"
+
+    - name: Done
+      ansible.builtin.debug:
+        msg: "Reset complete. The app-web status page should show 'Database NOT reachable'."

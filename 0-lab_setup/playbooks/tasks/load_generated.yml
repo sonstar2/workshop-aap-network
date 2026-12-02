@@ -1,0 +1,11 @@
+---
+# Load values written by earlier plays (IPs, ids, tokens). Missing file = first run.
+- name: Check for generated.yml
+  ansible.builtin.stat:
+    path: "{{ lab_dir | default(playbook_dir ~ '/..') }}/vars/generated.yml"
+  register: _generated_file
+
+- name: Load generated.yml
+  ansible.builtin.include_vars:
+    file: "{{ lab_dir | default(playbook_dir ~ '/..') }}/vars/generated.yml"
+  when: _generated_file.stat.exists

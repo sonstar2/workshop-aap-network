@@ -1,0 +1,28 @@
+---
+# Normalise raw FortiGate facts. In: _raw_policies, _raw_addresses, _raw_services, managed_interfaces.
+# Out: _running, _running_objects
+- name: Normalise
+  ansible.builtin.set_fact:
+    _running: >-
+      {%- set out = {} -%}
+      {%- for p in _raw_policies -%}
+        {%- set si = p.srcintf | map(attribute='name') | list -%}
+        {%- set di = p.dstintf | map(attribute='name') | list -%}
+        {%- if (si + di) | intersect(managed_interfaces) | length > 0 -%}
+          {%- set _ = out.update({(p.policyid | string): {
+              'name': p.name | default(''),
+              'srcintf': si | sort | join(','), 'dstintf': di | sort | join(','),
+              'srcaddr': p.srcaddr | map(attribute='name') | sort | join(','),
+              'dstaddr': p.dstaddr | map(attribute='name') | sort | join(','),
+              'service': p.service | map(attribute='name') | sort | join(','),
+              'action': p.action, 'status': p.status}}) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+    _running_objects: >-
+      {%- set out = {} -%}
+      {%- for a in _raw_addresses -%}{%- set _ = out.update({a.name: a.subnet | default('')}) -%}{%- endfor -%}
+      {%- for s in _raw_services -%}
+        {%- set _ = out.update({s.name: 'tcp:' ~ (s['tcp-portrange'] | default('') | string).split(':')[0] ~ ' udp:' ~ (s['udp-portrange'] | default('') | string).split(':')[0]}) -%}
+      {%- endfor -%}
+      {{ out }}

@@ -1,0 +1,81 @@
+---
+# Event-Driven Ansible objects for the demo.
+eda_credential_types:
+  - name: ServiceNow Instance (rulebook vars)
+    description: ServiceNow connection passed to the servicenow.itsm.records source
+    inputs:
+      fields:
+        - { id: host, type: string, label: Instance URL }
+        - { id: username, type: string, label: Username }
+        - { id: password, type: string, label: Password, secret: true }
+      required: [host, username, password]
+    injectors:
+      extra_vars:
+        snow_host: !unsafe "{{ host }}"
+        snow_username: !unsafe "{{ username }}"
+        snow_password: !unsafe "{{ password }}"
+
+eda_credentials:
+  - name: AAP controller
+    organization: "{{ aap_organization_name }}"
+    credential_type: Red Hat Ansible Automation Platform
+    inputs:
+      host: "{{ aap_hostname }}/api/controller/"
+      username: "{{ aap_username }}"
+      password: "{{ vault_aap_password }}"
+      verify_ssl: "{{ aap_validate_certs }}"
+  - name: ServiceNow PDI (rulebook)
+    organization: "{{ aap_organization_name }}"
+    credential_type: ServiceNow Instance (rulebook vars)
+    inputs: { host: "{{ snow_instance_url }}", username: "{{ snow_username }}", password: "{{ vault_snow_password }}" }
+  - name: FortiGate event stream token
+    organization: "{{ aap_organization_name }}"
+    credential_type: Token Event Stream
+    inputs:
+      auth_type: token
+      token: "{{ vault_event_stream_token }}"
+      http_header_key: X-Event-Token
+  - name: Demo Registry (EDA)
+    organization: "{{ aap_organization_name }}"
+    credential_type: Container Registry
+    inputs: { host: "{{ v_registry_host }}", username: "{{ v_registry_username }}", password: "{{ vault_registry_password }}", verify_ssl: true }
+
+eda_projects:
+  - name: Network Demo
+    organization: "{{ aap_organization_name }}"
+    url: "{{ v_git_repo_url }}"
+    scm_branch: "{{ v_git_branch }}"
+    wait: true
+
+eda_decision_environments:
+  - name: Network Demo DE
+    organization: "{{ aap_organization_name }}"
+    image_url: "{{ v_de_image }}"
+    credential: Demo Registry (EDA)
+
+eda_event_streams:
+  - name: FortiGate config changes
+    organization: "{{ aap_organization_name }}"
+    credential_name: FortiGate event stream token
+    forward_events: true
+
+eda_rulebook_activations:
+  - name: ServiceNow firewall requests
+    organization: "{{ aap_organization_name }}"
+    project: Network Demo
+    rulebook: snow_fw_requests.yml
+    decision_environment: Network Demo DE
+    eda_credentials: [AAP controller, ServiceNow PDI (rulebook)]
+    extra_vars: "{{ {'snow_cat_item_sys_id': g_snow_cat_item_sys_id, 'aap_organization_name': aap_organization_name} | to_nice_yaml }}"
+    enabled: true
+  - name: FortiGate drift
+    organization: "{{ aap_organization_name }}"
+    project: Network Demo
+    rulebook: fortigate_drift.yml
+    decision_environment: Network Demo DE
+    eda_credentials: [AAP controller]
+    event_streams:
+      - event_stream: FortiGate config changes
+        source_name: fortigate_webhook
+    extra_vars: "{{ {'fgt_api_user': v_fgt_api_user, 'aap_organization_name': aap_organization_name} | to_nice_yaml }}"
+    enabled: true

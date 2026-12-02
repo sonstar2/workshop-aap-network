@@ -1,0 +1,8 @@
+---
+# Update the request item. In: _ritm_sys_id, _note, optional _ritm_state (1 open, 2 WIP, 3 closed complete, 4 closed incomplete)
+- name: "Update {{ ritm_number | default('RITM') }}"
+  servicenow.itsm.api:
+    resource: sc_req_item
+    action: patch
+    sys_id: "{{ _ritm_sys_id }}"
+    data: "{{ {'work_notes': _note} | combine({'state': _ritm_state | string} if _ritm_state is defined else {}) }}"

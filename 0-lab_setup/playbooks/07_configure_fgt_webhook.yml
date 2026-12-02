@@ -1,0 +1,84 @@
+---
+# FortiGate automation stitch: firewall config-change log -> HTTPS webhook -> EDA event stream.
+# Pushed as CLI over SSH (one config script) so it works the same on every FortiOS 7.x build.
+- name: Configure the FortiGate config-change webhook
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+    - ../vars/secrets.yml
+  vars:
+    # Event log ids for "object/attribute configured" (add, edit, delete). Check your build's log reference.
+    v_fgt_drift_logids: [44546, 44547, 44548]
+    _ssh: >-
+      ssh -i {{ playbook_dir }}/../files/demo_key -o StrictHostKeyChecking=no
+      -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -o LogLevel=ERROR
+      -p {{ v_port_fgt_ssh }} admin@{{ g_lab_public_ip }}
+
+  tasks:
+    - name: Load generated values
+      ansible.builtin.import_tasks: tasks/load_generated.yml
+
+    - name: Require the event stream URL
+      ansible.builtin.assert:
+        that: g_event_stream_url is defined
+        fail_msg: Run 06_configure_aap.yml first.
+
+    - name: Split the URL for FortiOS (host/path and port are separate settings)
+      ansible.builtin.set_fact:
+        _wh_uri: "{{ g_event_stream_url | regex_replace('^https?://', '') }}"
+        _wh_body: >-
+          {"devname":"%%log.devname%%","user":"%%log.user%%","ui":"%%log.ui%%","logid":"%%log.logid%%",
+          "cfgpath":"%%log.cfgpath%%","cfgobj":"%%log.cfgobj%%","cfgattr":"%%log.cfgattr%%","action":"%%log.action%%",
+          "msg":"%%log.msg%%"}
+
+    - name: Push the automation stitch
+      ansible.builtin.command:
+        cmd: "{{ _ssh }}"
+        stdin: |
+          config system automation-action
+              edit "aap-eda-drift"
+                  set action-type webhook
+                  set protocol https
+                  set uri "{{ _wh_uri }}"
+                  set port 443
+                  set method post
+                  set verify-host-cert {{ 'enable' if v_fgt_webhook_verify_cert | bool else 'disable' }}
+                  set http-body "{{ _wh_body | replace('"', '\\"') }}"
+                  config http-headers
+                      edit 1
+                          set key "X-Event-Token"
+                          set value "{{ vault_event_stream_token }}"
+                      next
+                      edit 2
+                          set key "Content-Type"
+                          set value "application/json"
+                      next
+                  end
+              next
+          end
+          config system automation-trigger
+              edit "firewall-config-change"
+                  set event-type event-log
+                  set logid {{ v_fgt_drift_logids | join(' ') }}
+              next
+          end
+          config system automation-stitch
+              edit "aap-drift-detection"
+                  set trigger "firewall-config-change"
+                  config actions
+                      edit 1
+                          set action "aap-eda-drift"
+                          set required enable
+                      next
+                  end
+              next
+          end
+      register: _stitch
+      no_log: true
+      changed_when: true
+
+    - name: Show the result (errors from FortiOS appear here)
+      ansible.builtin.debug:
+        msg: "{{ _stitch.stdout_lines | reject('match', '^\\s*$') | select('search', '(?i)error|fail|invalid|unknown') | list or 'stitch configured' }}"

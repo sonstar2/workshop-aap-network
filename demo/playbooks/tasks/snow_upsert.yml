@@ -1,0 +1,30 @@
+---
+# Get-or-create (and update) a ServiceNow record via the Table API.
+# In:  _sn_table, _sn_query (encoded query), _sn_data (dict). SN_HOST/SN_USERNAME/SN_PASSWORD in env.
+# Out: _sn_rec
+- name: "Find {{ _sn_table }} where {{ _sn_query }}"
+  servicenow.itsm.api_info:
+    resource: "{{ _sn_table }}"
+    sysparm_query: "{{ _sn_query }}"
+  register: _sn_found
+
+- name: "Create {{ _sn_table }}"
+  servicenow.itsm.api:
+    resource: "{{ _sn_table }}"
+    action: post
+    data: "{{ _sn_data }}"
+  register: _sn_created
+  when: _sn_found.record | length == 0
+
+- name: "Update {{ _sn_table }}"
+  servicenow.itsm.api:
+    resource: "{{ _sn_table }}"
+    action: patch
+    sys_id: "{{ _sn_found.record[0].sys_id }}"
+    data: "{{ _sn_data }}"
+  register: _sn_updated
+  when: _sn_found.record | length > 0
+
+- name: Return the record
+  ansible.builtin.set_fact:
+    _sn_rec: "{{ _sn_created.record if _sn_found.record | length == 0 else _sn_updated.record }}"

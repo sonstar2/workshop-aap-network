@@ -1,0 +1,42 @@
+---
+# NetBox Custom Objects portable schema: the "Firewall Rule" object type.
+# Applied by 0-lab_setup/playbooks/04_configure_netbox.yml via
+#   POST /api/plugins/custom-objects/schema/apply/
+# Field ids are stable schema ids: never reuse or renumber them.
+schema_version: "1"
+types:
+  - name: firewall_rule
+    slug: firewall-rule
+    verbose_name: Firewall Rule
+    verbose_name_plural: Firewall Rules
+    description: Intended firewall policy. Source of truth for AAP change and drift automation.
+    group_name: Security
+    version: "1.0.0"
+    fields:
+      - { id: 1, name: rule_name, label: Rule name, type: text, required: true, unique: true, primary: true }
+      - { id: 2, name: device, label: Firewall, type: object, related_object_type: dcim/device, required: true }
+      - id: 3
+        name: source
+        label: Source
+        type: object
+        is_polymorphic: true
+        related_object_types: [ipam/prefix, ipam/ipaddress]
+        required: true
+      - id: 4
+        name: destination
+        label: Destination
+        type: object
+        is_polymorphic: true
+        related_object_types: [ipam/prefix, ipam/ipaddress]
+        required: true
+      - { id: 5, name: protocol, label: Protocol, type: text, required: true, validation_regex: "^(tcp|udp)$" }
+      - { id: 6, name: port, label: Port, type: integer, required: true, validation_minimum: 1, validation_maximum: 65535 }
+      - { id: 7, name: action, label: Action, type: text, required: true, validation_regex: "^(accept|deny)$" }
+      - { id: 8, name: rule_status, label: Status, type: text, required: true, validation_regex: "^(planned|active|decommissioned)$" }
+      - { id: 9, name: src_interface, label: Source interface, type: text }
+      - { id: 10, name: dst_interface, label: Destination interface, type: text }
+      - { id: 11, name: policy_id, label: FortiGate policy ID, type: integer }
+      - { id: 12, name: change_number, label: ServiceNow change, type: text }
+      - { id: 13, name: request_number, label: ServiceNow request item, type: text }
+      - { id: 14, name: justification, label: Justification, type: longtext }
+    removed_fields: []

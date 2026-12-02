@@ -1,0 +1,62 @@
+---
+# Drift workflow node 2 - "FW Drift - Remediate"
+# Re-applies every active NetBox rule, removes unexpected policies on managed interfaces,
+# verifies there is no drift left and resolves the incident.
+- name: FW Drift - Remediate
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/demo.yml
+  vars:
+    drift_found: false
+    drift_unexpected: []
+
+  tasks:
+    - name: Nothing to do
+      ansible.builtin.meta: end_play
+      when: not (drift_found | bool)
+
+    - name: Intended state (NetBox)
+      ansible.builtin.include_tasks: tasks/nb_active_intents.yml
+
+    - name: Restore every intended rule
+      ansible.builtin.include_tasks: tasks/fgt_apply_intent.yml
+      loop: "{{ _intents }}"
+      loop_control:
+        loop_var: _intent
+        label: "{{ _intent.name }}"
+
+    - name: Remove policies that are not in NetBox
+      fortinet.fortios.fortios_firewall_policy:
+        vdom: "{{ fgt_vdom }}"
+        access_token: "{{ fgt_token }}"
+        state: absent
+        firewall_policy: { policyid: "{{ item | int }}" }
+      loop: "{{ drift_unexpected }}"
+      delegate_to: "{{ fgt_inventory_host }}"
+
+    - name: Verify - read the FortiGate again
+      ansible.builtin.include_tasks: tasks/fgt_running_state.yml
+
+    - name: Verify - compare again
+      ansible.builtin.include_tasks: tasks/drift_compare.yml
+
+    - name: Verify - no drift left
+      ansible.builtin.assert:
+        that: not _drift.found
+        fail_msg: "Drift remains after remediation: {{ _drift }}"
+
+    - name: Resolve the incident
+      servicenow.itsm.api:
+        resource: incident
+        action: patch
+        sys_id: "{{ incident_sys_id }}"
+        data:
+          state: "6"
+          close_code: "{{ snow_incident_close_code }}"
+          close_notes: >-
+            AAP restored {{ fgt_device_name }} to the intended state from NetBox and verified no drift remains.
+            Permanent changes must be requested through the Firewall Access Request catalog item.
+          work_notes: "[AAP] Remediated by job {{ tower_job_id | default('local') }}. Re-check: no drift."
+      when: incident_sys_id | default('') | length > 0

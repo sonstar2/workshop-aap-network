@@ -1,0 +1,54 @@
+---
+# Workflow failure path - "FW - Close Failed Change"
+# Reached when the approval is denied/times out, or implementation failed (already rolled back).
+#   NetBox rule -> decommissioned, change -> Canceled (never approved) or Closed unsuccessful,
+#   RITM -> Closed Incomplete.
+- name: FW - Close Failed Change
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/demo.yml
+
+  tasks:
+    - name: Read the change
+      servicenow.itsm.change_request_info:
+        sys_id: "{{ change_sys_id }}"
+      register: _chg
+
+    - name: Work out what happened
+      ansible.builtin.set_fact:
+        _never_approved: "{{ _chg.records[0].state in ['new', 'assess', 'authorize'] }}"
+
+    - name: Mark the NetBox Firewall Rule decommissioned
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/{{ nb_rule_id }}/"
+        method: PATCH
+        headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+        body_format: json
+        body: { rule_status: decommissioned }
+
+    - name: Cancel the change (approval denied or timed out)
+      servicenow.itsm.change_request:
+        sys_id: "{{ change_sys_id }}"
+        state: canceled
+        other: { work_notes: "[AAP] Approval was denied or timed out in the AAP workflow. No change was made." }
+      when: _never_approved
+
+    - name: Close the change as unsuccessful (rolled back)
+      ansible.builtin.include_tasks: tasks/snow_change_to.yml
+      vars:
+        _chg_sys_id: "{{ change_sys_id }}"
+        _target: closed
+        _close_code: unsuccessful
+        _close_notes: Post-checks failed. AAP rolled the change back automatically and verified the original state.
+      when: not _never_approved
+
+    - name: Close the request item as incomplete
+      ansible.builtin.include_tasks: tasks/snow_ritm_update.yml
+      vars:
+        _ritm_sys_id: "{{ ritm_sys_id }}"
+        _ritm_state: 4
+        _note: >-
+          [AAP] {{ 'The change was not approved.' if _never_approved else 'The change failed its automated tests and was rolled back.' }}
+          See {{ change_number }} for details. No access was granted.

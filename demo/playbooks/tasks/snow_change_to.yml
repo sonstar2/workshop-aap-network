@@ -1,0 +1,21 @@
+---
+# Walk a normal change through the state model to _target, one legal step at a time.
+# In: _chg_sys_id, _target (assess|authorize|scheduled|implement|review|closed), optional _note,
+#     _close_code / _close_notes (when _target == closed)
+- name: Read the change
+  servicenow.itsm.change_request_info:
+    sys_id: "{{ _chg_sys_id }}"
+  register: _chg_now
+
+- name: Plan the steps
+  ansible.builtin.set_fact:
+    _chg_steps: >-
+      {%- set order = ['new', 'assess', 'authorize', 'scheduled', 'implement', 'review', 'closed'] -%}
+      {{ order[order.index(_chg_now.records[0].state) + 1 : order.index(_target) + 1] }}
+
+- name: Step through the change states
+  ansible.builtin.include_tasks: snow_change_step.yml
+  loop: "{{ _chg_steps }}"
+  loop_control:
+    loop_var: _step
+    extended: true

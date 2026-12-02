@@ -1,0 +1,21 @@
+---
+# Laptop / bootstrap installs:
+#   export ANSIBLE_GALAXY_SERVER_AUTOMATION_HUB_TOKEN=<offline token>
+#   ansible-galaxy collection install -r collections/requirements.yml -p collections
+# The same list is baked into execution-environment/ for AAP.
+collections:
+  - name: fortinet.fortios
+    version: ">=2.6.0"   # 2.4.x cannot read FortiOS 8.0 gzip responses
+  - name: servicenow.itsm
+  - name: netbox.netbox
+  - name: ansible.utils
+  - name: ansible.netcommon
+  - name: ansible.posix
+  - name: amazon.aws
+  - name: community.crypto
+  - name: community.general
+  - name: ansible.controller
+  - name: ansible.platform
+  - name: ansible.eda
+  - name: infra.aap_configuration
+    version: ">=4.7.0"

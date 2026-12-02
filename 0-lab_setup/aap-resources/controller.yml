@@ -1,0 +1,194 @@
+---
+# AAP automation controller objects for the demo (infra.aap_configuration dispatch).
+aap_organizations:
+  - name: "{{ aap_organization_name }}"
+    description: AAP network automation demo (FortiGate + NetBox + ServiceNow)
+
+controller_credential_types:
+  - name: FortiGate API
+    kind: cloud
+    description: FortiGate REST API host and api-user token
+    inputs:
+      fields:
+        - { id: host, type: string, label: FortiGate host or IP }
+        - { id: token, type: string, label: API token, secret: true }
+      required: [host, token]
+    injectors:
+      extra_vars:
+        fgt_host: !unsafe "{{ host }}"
+        fgt_token: !unsafe "{{ token }}"
+  - name: NetBox API
+    kind: cloud
+    description: NetBox URL and Authorization header value (v2 "Bearer nbt_<key>.<token>" or v1 "Token <token>")
+    inputs:
+      fields:
+        - { id: url, type: string, label: NetBox URL }
+        - { id: auth_header, type: string, label: Authorization header value, secret: true }
+      required: [url, auth_header]
+    injectors:
+      extra_vars:
+        netbox_url: !unsafe "{{ url }}"
+        netbox_auth_header: !unsafe "{{ auth_header }}"
+  - name: ServiceNow ITSM
+    kind: cloud
+    description: ServiceNow instance for the servicenow.itsm collection
+    inputs:
+      fields:
+        - { id: instance, type: string, label: Instance URL }
+        - { id: username, type: string, label: Username }
+        - { id: password, type: string, label: Password, secret: true }
+      required: [instance, username, password]
+    injectors:
+      env:
+        SN_HOST: !unsafe "{{ instance }}"
+        SN_USERNAME: !unsafe "{{ username }}"
+        SN_PASSWORD: !unsafe "{{ password }}"
+
+controller_credentials:
+  - name: Demo SSH
+    organization: "{{ aap_organization_name }}"
+    credential_type: Machine
+    inputs:
+      username: ec2-user
+      ssh_key_data: "{{ lookup('ansible.builtin.file', (lab_dir | default(playbook_dir ~ '/..')) ~ '/files/demo_key') }}"
+      become_method: sudo
+  - name: FortiGate fgt-demo API
+    organization: "{{ aap_organization_name }}"
+    credential_type: FortiGate API
+    inputs: { host: "{{ g_lab_public_ip }}:{{ v_port_fgt_https }}", token: "{{ g_fgt_api_token }}" }
+  - name: NetBox API
+    organization: "{{ aap_organization_name }}"
+    credential_type: NetBox API
+    inputs: { url: "http://{{ g_lab_public_ip }}:{{ v_port_netbox }}", auth_header: "{{ g_netbox_auth_header }}" }
+  - name: ServiceNow PDI
+    organization: "{{ aap_organization_name }}"
+    credential_type: ServiceNow ITSM
+    inputs: { instance: "{{ snow_instance_url }}", username: "{{ snow_username }}", password: "{{ vault_snow_password }}" }
+  - name: Demo Registry
+    organization: "{{ aap_organization_name }}"
+    credential_type: Container Registry
+    inputs: { host: "{{ v_registry_host }}", username: "{{ v_registry_username }}", password: "{{ vault_registry_password }}", verify_ssl: true }
+
+controller_execution_environments:
+  - name: Network Demo EE
+    organization: "{{ aap_organization_name }}"
+    image: "{{ v_ee_image }}"
+    pull: missing
+    credential: Demo Registry
+
+controller_projects:
+  - name: Network Demo
+    organization: "{{ aap_organization_name }}"
+    scm_type: git
+    scm_url: "{{ v_git_repo_url }}"
+    scm_branch: "{{ v_git_branch }}"
+    scm_update_on_launch: false
+    default_environment: Network Demo EE
+    wait: true
+
+controller_inventories:
+  - name: Network Demo
+    organization: "{{ aap_organization_name }}"
+    description: Built from vars/generated.yml by 06_configure_aap.yml
+
+controller_hosts:
+  - name: fgt-demo
+    inventory: Network Demo
+    variables:
+      ansible_host: "{{ g_lab_public_ip }}"
+      ansible_connection: httpapi
+      ansible_network_os: fortinet.fortios.fortios
+      ansible_httpapi_use_ssl: true
+      ansible_httpapi_validate_certs: false
+      ansible_httpapi_port: "{{ v_port_fgt_https }}"
+  # containerlab host: live traffic tests run here with docker exec
+  - name: lab-host
+    inventory: Network Demo
+    variables: { ansible_host: "{{ g_lab_public_ip }}", ansible_user: ec2-user }
+  # endpoints behind the FortiGate (containers on lab-host; never connected to directly)
+  - name: app-web
+    inventory: Network Demo
+    variables: { private_ip: "{{ v_app_ip }}", container: clab-nwdemo-app-web }
+  - name: db-prod
+    inventory: Network Demo
+    variables: { private_ip: "{{ v_db_ip }}", container: clab-nwdemo-db-prod }
+
+_jt_defaults: &jt
+  organization: "{{ aap_organization_name }}"
+  project: Network Demo
+  inventory: Network Demo
+  execution_environment: Network Demo EE
+  ask_variables_on_launch: true
+  credentials: [FortiGate fgt-demo API, NetBox API, ServiceNow PDI, Demo SSH]
+
+controller_templates:
+  - { <<: *jt, name: FW - Intake & Validate, playbook: demo/playbooks/fw_intake.yml,
+      description: "Read the RITM, validate (schema, guardrails, NetBox), record a planned NetBox Firewall Rule" }
+  - { <<: *jt, name: FW - Pre-checks & Raise Change, playbook: demo/playbooks/fw_precheck.yml,
+      description: "Policy lookup + live test (expect deny), raise the change with evidence" }
+  - { <<: *jt, name: FW - Implement & Verify, playbook: demo/playbooks/fw_implement.yml,
+      description: "Snapshot, apply the NetBox intent, post-checks, automatic rollback on failure" }
+  - { <<: *jt, name: FW - Close Out, playbook: demo/playbooks/fw_closeout.yml,
+      description: "NetBox rule active, change closed successful, RITM closed complete" }
+  - { <<: *jt, name: FW - Close Failed Change, playbook: demo/playbooks/fw_close_failed.yml,
+      description: "Approval denied or rolled back: rule decommissioned, change cancelled/unsuccessful" }
+  - { <<: *jt, name: FW Drift - Detect, playbook: demo/playbooks/drift_detect.yml,
+      description: "Compare FortiGate with NetBox, open an incident on drift" }
+  - { <<: *jt, name: FW Drift - Remediate, playbook: demo/playbooks/drift_remediate.yml,
+      description: "Restore the NetBox intent, verify, resolve the incident" }
+  - <<: *jt
+    name: Demo - Reset
+    playbook: demo/playbooks/demo_reset.yml
+    description: Remove demo rules from FortiGate and NetBox, close open requests
+    extra_vars: { snow_cat_item_sys_id: "{{ g_snow_cat_item_sys_id | default('') }}" }
+
+controller_workflows:
+  - name: FW Change - E2E
+    organization: "{{ aap_organization_name }}"
+    description: ServiceNow request -> validate -> change -> approve -> implement -> verify -> close
+    ask_variables_on_launch: true
+    allow_simultaneous: true
+    workflow_nodes:
+      - identifier: intake
+        unified_job_template: { name: FW - Intake & Validate, type: job_template, organization: { name: "{{ aap_organization_name }}" } }
+        related: { success_nodes: [{ identifier: precheck }] }
+      - identifier: precheck
+        unified_job_template: { name: FW - Pre-checks & Raise Change, type: job_template, organization: { name: "{{ aap_organization_name }}" } }
+        related: { success_nodes: [{ identifier: approval }] }
+      - identifier: approval
+        unified_job_template:
+          name: Network lead approval
+          type: workflow_approval
+          description: Review the change in ServiceNow (pre-check evidence attached) and approve to implement.
+          timeout: 1800
+        related:
+          success_nodes: [{ identifier: implement }]
+          failure_nodes: [{ identifier: close_failed }]
+      - identifier: implement
+        unified_job_template: { name: FW - Implement & Verify, type: job_template, organization: { name: "{{ aap_organization_name }}" } }
+        related:
+          success_nodes: [{ identifier: closeout }]
+          failure_nodes: [{ identifier: close_failed }]
+      - identifier: closeout
+        unified_job_template: { name: FW - Close Out, type: job_template, organization: { name: "{{ aap_organization_name }}" } }
+      - identifier: close_failed
+        unified_job_template: { name: FW - Close Failed Change, type: job_template, organization: { name: "{{ aap_organization_name }}" } }
+
+  - name: FW Drift - Detect & Remediate
+    organization: "{{ aap_organization_name }}"
+    description: FortiGate vs NetBox drift -> incident -> restore intent -> verify -> resolve
+    ask_variables_on_launch: true
+    allow_simultaneous: false
+    workflow_nodes:
+      - identifier: detect
+        unified_job_template: { name: FW Drift - Detect, type: job_template, organization: { name: "{{ aap_organization_name }}" } }
+        related: { success_nodes: [{ identifier: remediate }] }
+      - identifier: remediate
+        unified_job_template: { name: FW Drift - Remediate, type: job_template, organization: { name: "{{ aap_organization_name }}" } }
+
+controller_schedules: >-
+  {{ [{'name': 'Drift check every 2 minutes',
+       'unified_job_template': 'FW Drift - Detect & Remediate',
+       'organization': aap_organization_name,
+       'rrule': 'DTSTART:20260101T000000Z RRULE:FREQ=MINUTELY;INTERVAL=2',
+       'enabled': true}] if v_drift_schedule_enabled | bool else [] }}

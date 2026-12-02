@@ -1,0 +1,29 @@
+---
+# FortiGate config-change webhook (automation stitch) -> FW Drift - Detect & Remediate.
+# In AAP the webhook source is replaced by the "FortiGate config changes" event stream.
+# Changes made by the AAP API user are ignored (loop guard).
+- name: FortiGate drift
+  hosts: all
+  sources:
+    - name: fortigate_webhook
+      ansible.eda.webhook:
+        host: 0.0.0.0
+        port: 5000
+
+  rules:
+    - name: Firewall configuration changed outside AAP
+      condition: >-
+        event.payload.cfgpath is defined
+        and event.payload.cfgpath is search("firewall", ignorecase=true)
+        and event.payload.user != vars.fgt_api_user
+      throttle:
+        once_after: 10 seconds
+        group_by_attributes:
+          - event.payload.devname
+      action:
+        run_workflow_template:
+          name: FW Drift - Detect & Remediate
+          organization: "{{ aap_organization_name }}"
+          job_args:
+            extra_vars:
+              drift_trigger: "{{ event.payload }}"

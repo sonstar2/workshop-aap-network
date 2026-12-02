@@ -1,0 +1,25 @@
+---
+# Merge _generated_updates (dict) into vars/generated.yml and into the running play.
+# Usage: include_tasks with vars: { _generated_updates: { key: value } }
+- name: Read current generated.yml
+  ansible.builtin.slurp:
+    src: "{{ lab_dir | default(playbook_dir ~ '/..') }}/vars/generated.yml"
+  register: _gen_raw
+  failed_when: false
+
+- name: Merge and write generated.yml
+  ansible.builtin.copy:
+    dest: "{{ lab_dir | default(playbook_dir ~ '/..') }}/vars/generated.yml"
+    mode: "0600"
+    content: |
+      ---
+      # Written by the 0-lab_setup plays. Do not commit.
+      {{ ((_gen_raw.content | default('') | b64decode | from_yaml) or {}) | combine(_generated_updates) | to_nice_yaml(indent=2) }}
+
+- name: Expose the new values to this play
+  ansible.builtin.set_fact:
+    "{{ item.key }}": "{{ item.value }}"
+  loop: "{{ _generated_updates | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  no_log: true

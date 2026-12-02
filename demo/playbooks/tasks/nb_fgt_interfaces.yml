@@ -1,0 +1,16 @@
+---
+# FortiGate interfaces and their connected networks, from NetBox. Out: _fgt_ifaces [{name, net}]
+- name: Read the firewall's interface IPs from NetBox
+  ansible.builtin.uri:
+    url: "{{ netbox_url }}/api/ipam/ip-addresses/?device={{ fgt_device_name | urlencode }}&limit=100"
+    headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+  register: _fgt_ips
+
+- name: Build the interface list
+  ansible.builtin.set_fact:
+    _fgt_ifaces: >-
+      {%- set out = [] -%}
+      {%- for i in _fgt_ips.json.results if i.assigned_object is not none -%}
+      {%- set _ = out.append({'name': i.assigned_object.name, 'net': i.address | ansible.utils.ipaddr('network/prefix')}) -%}
+      {%- endfor -%}
+      {{ out }}

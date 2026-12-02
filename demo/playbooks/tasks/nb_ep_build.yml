@@ -1,0 +1,19 @@
+---
+# Normalise a NetBox IP address or prefix into an "endpoint".
+# In: _nb_kind (ipaddress|prefix), _nb_o (NetBox object JSON). Out: _ep
+#   {kind, id, cidr, ip (sample host used for lookups/tests), name, addr_name, subnet ("ip mask")}
+- name: Build the endpoint
+  ansible.builtin.set_fact:
+    _ep: >-
+      {%- if _nb_kind == 'ipaddress' -%}
+        {%- set ip = _nb_o.address.split('/')[0] -%}
+        {%- set cidr = ip ~ '/32' -%}
+        {%- set name = _nb_o.dns_name if _nb_o.dns_name | default('') | length > 0 else ip -%}
+      {%- else -%}
+        {%- set cidr = _nb_o.prefix -%}
+        {%- set ip = cidr | ansible.utils.nthhost(10) -%}
+        {%- set name = (_nb_o.description | default('') | regex_replace('[^A-Za-z0-9-]+', '-') | trim('-')) or (cidr | replace('/', '_')) -%}
+      {%- endif -%}
+      {{ {'kind': _nb_kind, 'id': _nb_o.id, 'cidr': cidr, 'ip': ip, 'name': name,
+          'addr_name': address_prefix ~ name,
+          'subnet': (cidr | ansible.utils.ipaddr('network')) ~ ' ' ~ (cidr | ansible.utils.ipaddr('netmask'))} }}

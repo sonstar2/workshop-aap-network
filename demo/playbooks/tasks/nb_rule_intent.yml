@@ -1,0 +1,30 @@
+---
+# Render the intended FortiGate objects from one NetBox Firewall Rule. In: _rule. Out: _intent
+- name: Resolve the rule source
+  ansible.builtin.include_tasks: nb_ep_from_ref.yml
+  vars:
+    _ref: "{{ _rule.source }}"
+
+- name: Keep the source
+  ansible.builtin.set_fact:
+    _i_src: "{{ _ep }}"
+
+- name: Resolve the rule destination
+  ansible.builtin.include_tasks: nb_ep_from_ref.yml
+  vars:
+    _ref: "{{ _rule.destination }}"
+
+- name: Build the intent
+  ansible.builtin.set_fact:
+    _intent:
+      rule_id: "{{ _rule.id }}"
+      policyid: "{{ _rule.policy_id | int }}"
+      name: "{{ _rule.rule_name }}"
+      srcintf: "{{ _rule.src_interface }}"
+      dstintf: "{{ _rule.dst_interface }}"
+      src: "{{ _i_src }}"
+      dst: "{{ _ep }}"
+      protocol: "{{ _rule.protocol }}"
+      port: "{{ _rule.port | int }}"
+      service_name: "{{ _rule.protocol | upper }}-{{ _rule.port }}"
+      action: "{{ _rule.action }}"

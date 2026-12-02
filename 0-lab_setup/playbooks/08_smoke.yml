@@ -1,0 +1,67 @@
+---
+# Pre-demo health check. Run before every customer session.
+- name: Smoke test
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+    - ../vars/secrets.yml
+  environment:
+    SN_HOST: "{{ snow_instance_url }}"
+    SN_USERNAME: "{{ snow_username }}"
+    SN_PASSWORD: "{{ vault_snow_password }}"
+  tasks:
+    - name: Load generated values
+      ansible.builtin.import_tasks: tasks/load_generated.yml
+
+    - name: FortiGate API
+      ansible.builtin.uri:
+        url: "https://{{ g_lab_public_ip }}:{{ v_port_fgt_https }}/api/v2/monitor/system/status"
+        headers: { Authorization: "Bearer {{ g_fgt_api_token }}" }
+        validate_certs: false
+      register: _fgt
+
+    - name: NetBox API and Firewall Rule type
+      ansible.builtin.uri:
+        url: "http://{{ g_lab_public_ip }}:{{ v_port_netbox }}/api/plugins/custom-objects/firewall-rule/"
+        headers: { Authorization: "{{ g_netbox_auth_header }}" }
+      register: _nb
+
+    - name: Status page (expect DB not reachable before the demo)
+      ansible.builtin.uri:
+        url: "http://{{ g_lab_public_ip }}:{{ v_port_status_page }}/api"
+      register: _page
+
+    - name: ServiceNow PDI awake and catalog item present
+      servicenow.itsm.api_info:
+        resource: sc_cat_item
+        sysparm_query: "sys_id={{ g_snow_cat_item_sys_id }}"
+      register: _cat
+
+    - name: EDA activations running
+      ansible.builtin.uri:
+        url: "{{ aap_hostname }}/api/eda/v1/activations/?page_size=50"
+        user: "{{ aap_username }}"
+        password: "{{ vault_aap_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs }}"
+      register: _acts
+
+    - name: Report
+      ansible.builtin.assert:
+        that:
+          - _fgt.status == 200
+          - _nb.json.count == 0
+          - not _page.json.db_reachable
+          - _cat.record | length == 1
+          - _running | length == 2
+        fail_msg: >-
+          Not demo-ready. NetBox rules={{ _nb.json.count }} (want 0 - run Demo - Reset),
+          db_reachable={{ _page.json.db_reachable }} (want false), catalog={{ _cat.record | length }},
+          running activations={{ _running | map(attribute='name') | list }} (want 2).
+        success_msg: "Demo ready. Status page http://{{ g_lab_public_ip }}:{{ v_port_status_page }} | NetBox http://{{ g_lab_public_ip }}:{{ v_port_netbox }} | FortiGate https://{{ g_lab_public_ip }}:{{ v_port_fgt_https }}"
+      vars:
+        _running: >-
+          {{ _acts.json.results | selectattr('name', 'in', ['ServiceNow firewall requests', 'FortiGate drift'])
+             | selectattr('status', 'equalto', 'running') | list }}

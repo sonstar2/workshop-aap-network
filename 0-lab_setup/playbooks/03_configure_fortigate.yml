@@ -1,0 +1,158 @@
+---
+# FortiGate baseline (VM inside containerlab, reached through the lab host port forwards):
+#   1. wait for boot, 2. make sure a licence is valid (eval .lic via vrnetlab, CLI
+#   commands, or a one-time GUI step for the permanent trial), 3. generate the REST
+#   API token for the "ansible" api-user, 4. baseline settings (implicit-deny logging).
+# CLI calls use plain ssh from the control node so retries survive the licence reboot.
+- name: Configure the FortiGate baseline
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+    - ../vars/secrets.yml
+  vars:
+    v_fgt_trial_activation_commands: []   # optional: CLI lines that activate the trial on your FortiOS build
+    _ssh: >-
+      ssh -i {{ playbook_dir }}/../files/demo_key -o StrictHostKeyChecking=no
+      -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -o LogLevel=ERROR
+      -p {{ v_port_fgt_ssh }} admin@{{ g_lab_public_ip }}
+
+  tasks:
+    - name: Load generated values
+      ansible.builtin.import_tasks: tasks/load_generated.yml
+
+    - name: Wait for the FortiGate SSH port forward
+      ansible.builtin.wait_for:
+        host: "{{ g_lab_public_ip }}"
+        port: "{{ v_port_fgt_ssh }}"
+        timeout: 900
+
+    - name: Read system status (retries while FortiOS finishes booting)
+      ansible.builtin.command: "{{ _ssh }} 'get system status'"
+      register: _status
+      until: _status.rc == 0 and 'Version' in _status.stdout
+      retries: 40
+      delay: 15
+      changed_when: false
+
+    - name: Activate the licence
+      when: "'License Status: Valid' not in _status.stdout"
+      block:
+        - name: Run the trial activation commands
+          ansible.builtin.command: "{{ _ssh }} '{{ item }}'"
+          loop: "{{ v_fgt_trial_activation_commands }}"
+          no_log: true
+          changed_when: true
+
+        - name: Ask the presenter to activate the permanent trial in the GUI (one time)
+          ansible.builtin.pause:
+            prompt: |
+
+              The FortiGate has no valid licence yet.
+                1. Open https://{{ g_lab_public_ip }}:{{ v_port_fgt_https }}  (user: admin, password: vault_fgt_admin_password)
+                2. "How will you license this VM?" -> Evaluation License
+                3. Log in with your FortiCloud account and confirm. The VM reboots.
+              Press ENTER here once you have clicked OK.
+          when: v_fgt_trial_activation_commands | length == 0
+
+        # Own register name: a skipped task would otherwise overwrite _status with a skip marker
+        - name: Wait for the licence to become valid (survives the reboot)
+          ansible.builtin.command: "{{ _ssh }} 'get system status'"
+          register: _status_licensed
+          until: "_status_licensed.rc == 0 and 'License Status: Valid' in _status_licensed.stdout"
+          retries: 60
+          delay: 15
+          changed_when: false
+
+    - name: Show licence and version
+      ansible.builtin.debug:
+        msg: >-
+          {{ ((_status_licensed if _status_licensed.stdout_lines is defined else _status).stdout_lines)
+             | select('search', 'Version|License Status|VM Resources') | list }}
+
+    # ---------- REST API token ----------
+    - name: Test the stored API token
+      ansible.builtin.uri:
+        url: "https://{{ g_lab_public_ip }}:{{ v_port_fgt_https }}/api/v2/monitor/system/status"
+        headers: { Authorization: "Bearer {{ g_fgt_api_token }}" }
+        validate_certs: false
+      register: _token_test
+      failed_when: false
+      when: g_fgt_api_token is defined
+
+    - name: Generate a new API token
+      when: g_fgt_api_token is not defined or (_token_test.status | default(0)) != 200
+      block:
+        # FortiOS 8.0 asks for the admin password first, and that prompt needs a TTY.
+        # Paced input over ssh -tt (pexpect hits EIO on macOS when FortiOS closes the session).
+        # The password travels in an environment variable, never on a command line.
+        - name: Run execute api-user generate-key
+          # Keep every line at the same indent: in a folded block a more-indented line keeps its newline.
+          ansible.builtin.shell: >-
+            ( sleep 3; printf 'execute api-user generate-key %s\n' "$FGT_API_USER"; sleep 3;
+            printf '%s\n' "$FGT_ADMIN_PW"; sleep 4; printf 'exit\n' ) |
+            {{ _ssh | replace('ssh ', 'ssh -tt ', 1) }}
+          environment:
+            FGT_ADMIN_PW: "{{ vault_fgt_admin_password }}"
+            FGT_API_USER: "{{ v_fgt_api_user }}"
+          register: _keygen
+          no_log: true
+          changed_when: true
+          failed_when: false
+
+        - name: Require a key in the output
+          ansible.builtin.assert:
+            that: _keygen.stdout is search('New API key:')
+            fail_msg: >-
+              FortiOS did not return an API key (wrong admin password in vault_fgt_admin_password?).
+              FortiOS said: {{ _keygen.stdout_lines | default([]) | map('replace', vault_fgt_admin_password, '<password>')
+                 | map('regex_replace', '[A-Za-z0-9]{20,}', '<token>') | list }}
+              ssh stderr: {{ _keygen.stderr | default('') | replace(vault_fgt_admin_password, '<password>') }}
+            quiet: true
+
+        - name: Save the token
+          ansible.builtin.include_tasks: tasks/save_generated.yml
+          vars:
+            _generated_updates:
+              g_fgt_api_token: "{{ _keygen.stdout | regex_search('New API key:\\s*(\\S+)', '\\1') | first }}"
+
+    - name: Confirm the API answers with the token
+      ansible.builtin.uri:
+        url: "https://{{ g_lab_public_ip }}:{{ v_port_fgt_https }}/api/v2/monitor/system/status"
+        headers: { Authorization: "Bearer {{ g_fgt_api_token }}" }
+        validate_certs: false
+      register: _api
+      until: _api.status == 200
+      retries: 10
+      delay: 6
+
+    # ---------- Baseline ----------
+    - name: Add the FortiGate to the in-memory inventory
+      ansible.builtin.import_tasks: tasks/add_hosts.yml
+
+- name: Apply baseline settings over the REST API
+  hosts: fortigate
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+  vars:
+    _token: "{{ hostvars['localhost'].g_fgt_api_token }}"
+  tasks:
+    - name: Log traffic denied by the implicit deny (evidence for pre-checks)
+      fortinet.fortios.fortios_log_setting:
+        vdom: root
+        access_token: "{{ _token }}"
+        log_setting:
+          fwpolicy_implicit_log: enable
+
+    - name: Read the current firewall policies
+      fortinet.fortios.fortios_configuration_fact:
+        vdom: root
+        access_token: "{{ _token }}"
+        selector: firewall_policy
+      register: _policies
+
+    - name: Show the baseline (no app->db policy expected)
+      ansible.builtin.debug:
+        msg: "{{ _policies.meta.results | default([]) | map(attribute='name') | list }}"

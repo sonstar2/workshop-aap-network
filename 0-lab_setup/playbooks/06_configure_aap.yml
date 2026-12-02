@@ -1,0 +1,57 @@
+---
+# AAP 2.7 as code: organization, credential types, credentials, EE, project, inventory,
+# job templates, the two workflows (with approval node), schedule, and the EDA side
+# (project, DE, credentials, event stream, two rulebook activations).
+- name: Configure AAP
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+    - ../vars/secrets.yml
+    - ../aap-resources/controller.yml
+    - ../aap-resources/eda.yml
+  vars:
+    aap_password: "{{ vault_aap_password }}"
+    aap_configuration_secure_logging: true
+
+  pre_tasks:
+    - name: Load generated values
+      ansible.builtin.import_tasks: tasks/load_generated.yml
+
+    - name: Require the earlier steps
+      ansible.builtin.assert:
+        that:
+          - aap_hostname | length > 0
+          - v_ee_image | length > 0
+          - v_de_image | length > 0
+          - g_fgt_api_token is defined
+          - g_netbox_auth_header is defined
+          - g_snow_cat_item_sys_id is defined
+        fail_msg: Fill aap_hostname / v_ee_image / v_de_image and run 01-05 first.
+
+  roles:
+    - infra.aap_configuration.dispatch
+
+  post_tasks:
+    - name: Read the event stream URL
+      ansible.builtin.uri:
+        url: "{{ aap_hostname }}/api/eda/v1/event-streams/?name={{ 'FortiGate config changes' | urlencode }}"
+        user: "{{ aap_username }}"
+        password: "{{ vault_aap_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs }}"
+      register: _es
+
+    - name: Save it for the FortiGate webhook
+      ansible.builtin.include_tasks: tasks/save_generated.yml
+      vars:
+        _generated_updates:
+          g_event_stream_url: "{{ _es.json.results[0].url }}"
+
+    - name: Show AAP
+      ansible.builtin.debug:
+        msg:
+          - "Workflow : {{ aap_hostname }} -> Automation Execution -> Templates -> FW Change - E2E"
+          - "EDA      : 2 rulebook activations in organization {{ aap_organization_name }}"
+          - "Event URL: {{ g_event_stream_url }}"

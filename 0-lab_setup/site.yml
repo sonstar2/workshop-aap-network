@@ -1,0 +1,20 @@
+---
+# Build the whole demo environment, in order. Safe to re-run (every step is idempotent).
+#   ansible-playbook 0-lab_setup/site.yml            (or: ansible-navigator run ... --eei <ee>)
+# Re-run a single step: ansible-playbook 0-lab_setup/playbooks/0N_*.yml
+- name: 1 - AWS lab host (nested virtualization)
+  ansible.builtin.import_playbook: playbooks/01_provision_aws.yml
+- name: 2 - containerlab on the lab host (FortiGate VM, app-web, db-prod)
+  ansible.builtin.import_playbook: playbooks/02_deploy_lab.yml
+- name: 3 - FortiGate licence, API token, baseline
+  ansible.builtin.import_playbook: playbooks/03_configure_fortigate.yml
+- name: 4 - NetBox with Custom Objects, Firewall Rule type, seed data
+  ansible.builtin.import_playbook: playbooks/04_configure_netbox.yml
+- name: 5 - ServiceNow catalog item
+  ansible.builtin.import_playbook: playbooks/05_configure_servicenow.yml
+- name: 6 - AAP controller and EDA objects
+  ansible.builtin.import_playbook: playbooks/06_configure_aap.yml
+- name: 7 - FortiGate webhook to the EDA event stream
+  ansible.builtin.import_playbook: playbooks/07_configure_fgt_webhook.yml
+- name: 8 - Smoke test
+  ansible.builtin.import_playbook: playbooks/08_smoke.yml

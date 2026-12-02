@@ -1,0 +1,14 @@
+---
+# Endpoint from a Firewall Rule polymorphic reference {"_content_type": "ipam.ipaddress", "id": 7, ...}
+# In: _ref. Out: _ep
+- name: "Fetch {{ _ref._content_type }} {{ _ref.id }}"
+  ansible.builtin.uri:
+    url: "{{ netbox_url }}/api/ipam/{{ 'ip-addresses' if _ref._content_type == 'ipam.ipaddress' else 'prefixes' }}/{{ _ref.id }}/"
+    headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+  register: _ref_obj
+
+- name: Normalise
+  ansible.builtin.include_tasks: nb_ep_build.yml
+  vars:
+    _nb_kind: "{{ 'ipaddress' if _ref._content_type == 'ipam.ipaddress' else 'prefix' }}"
+    _nb_o: "{{ _ref_obj.json }}"

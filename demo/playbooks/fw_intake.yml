@@ -1,0 +1,223 @@
+---
+# Workflow node 1 - "FW - Intake & Validate"
+# Launched by EDA with the new RITM in ansible_eda.event, or by hand with -e ritm_number=RITM0010001.
+#   - read the catalog variables
+#   - schema + guardrail validation
+#   - resolve source/destination in NetBox (source of truth) and pick FortiGate interfaces
+#   - reject duplicates (NetBox intent) and already-permitted flows (FortiGate policy lookup)
+#   - record the intent in NetBox as a "planned" Firewall Rule
+# Any failure closes the RITM as "Closed Incomplete" with the reason.
+- name: FW - Intake & Validate
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/demo.yml
+
+  tasks:
+    - name: Identify the request item
+      ansible.builtin.set_fact:
+        _ritm_query: >-
+          {{ ('sys_id=' ~ ansible_eda.event.sys_id) if (ansible_eda.event.sys_id | default('')) | length > 0
+             else ('number=' ~ ritm_number) }}
+
+    - name: Read the request item
+      servicenow.itsm.api_info:
+        resource: sc_req_item
+        sysparm_query: "{{ _ritm_query }}"
+      register: _ritm
+
+    - name: Remember the RITM
+      ansible.builtin.set_fact:
+        ritm_sys_id: "{{ _ritm.record[0].sys_id }}"
+        ritm_number: "{{ _ritm.record[0].number }}"
+
+    - name: Read the catalog variables
+      servicenow.itsm.api_info:
+        resource: sc_item_option_mtom
+        sysparm_query: "request_item={{ ritm_sys_id }}"
+        columns: [sc_item_option.item_option_new.name, sc_item_option.value]
+      register: _opts
+
+    - name: Build the request
+      ansible.builtin.set_fact:
+        fw_request: >-
+          {%- set r = {} -%}
+          {%- for o in _opts.record -%}
+            {%- set _ = r.update({o['sc_item_option.item_option_new.name']: o['sc_item_option.value']}) -%}
+          {%- endfor -%}
+          {{ r | combine({'port': (r.port | default(0) | int), 'protocol': (r.protocol | default('') | lower),
+                          'source': (r.source | default('') | trim), 'destination': (r.destination | default('') | trim)}) }}
+
+    - name: Tell the requester we are on it
+      ansible.builtin.include_tasks: tasks/snow_ritm_update.yml
+      vars:
+        _ritm_sys_id: "{{ ritm_sys_id }}"
+        _ritm_state: 2
+        _note: |
+          [AAP] Request received by Red Hat Ansible Automation Platform (job {{ tower_job_id | default('local') }}).
+          {{ fw_request.source }} -> {{ fw_request.destination }} : {{ fw_request.protocol | upper }}/{{ fw_request.port }}
+          Validating against NetBox and security guardrails...
+
+    - name: Validate and record the intent
+      block:
+        - name: Validate the request against the JSON schema
+          ansible.utils.validate:
+            data: "{{ fw_request }}"
+            criteria: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../schemas/fw_request.schema.json') | from_json }}"
+            engine: ansible.utils.jsonschema
+
+        - name: Security guardrails
+          ansible.builtin.assert:
+            that:
+              - fw_request.source | lower not in guardrail_denied_sources
+              - fw_request.destination | lower not in guardrail_denied_sources
+              - fw_request.port not in guardrail_denied_ports
+              - fw_request.source != fw_request.destination
+            fail_msg: >-
+              Guardrail violation: 'any' sources/destinations, identical endpoints and
+              insecure ports ({{ guardrail_denied_ports | join(', ') }}) are not permitted.
+            quiet: true
+
+        - name: Resolve the source in NetBox
+          ansible.builtin.include_tasks: tasks/nb_resolve.yml
+          vars:
+            _query: "{{ fw_request.source }}"
+
+        - name: Keep the source
+          ansible.builtin.set_fact:
+            _src: "{{ _ep }}"
+
+        - name: Resolve the destination in NetBox
+          ansible.builtin.include_tasks: tasks/nb_resolve.yml
+          vars:
+            _query: "{{ fw_request.destination }}"
+
+        - name: Keep the destination
+          ansible.builtin.set_fact:
+            _dst: "{{ _ep }}"
+
+        - name: Guardrail - no networks wider than /{{ guardrail_min_prefixlen }}
+          ansible.builtin.assert:
+            that:
+              - (_src.cidr | ansible.utils.ipaddr('prefix') | int) >= guardrail_min_prefixlen
+              - (_dst.cidr | ansible.utils.ipaddr('prefix') | int) >= guardrail_min_prefixlen
+            fail_msg: "Guardrail violation: source and destination must be /{{ guardrail_min_prefixlen }} or smaller."
+            quiet: true
+
+        - name: Read the FortiGate interfaces from NetBox
+          ansible.builtin.include_tasks: tasks/nb_fgt_interfaces.yml
+
+        - name: Pick the ingress and egress interfaces
+          ansible.builtin.set_fact:
+            _src_if: "{% for i in _fgt_ifaces %}{% if _src.ip is ansible.utils.in_network(i.net) %}{{ i.name }}{% endif %}{% endfor %}"
+            _dst_if: "{% for i in _fgt_ifaces %}{% if _dst.ip is ansible.utils.in_network(i.net) %}{{ i.name }}{% endif %}{% endfor %}"
+
+        - name: Require a path through the firewall
+          ansible.builtin.assert:
+            that:
+              - _src_if in managed_interfaces
+              - _dst_if in managed_interfaces
+              - _src_if != _dst_if
+            fail_msg: >-
+              No firewall path: {{ _src.cidr }} is behind '{{ _src_if }}' and {{ _dst.cidr }} behind '{{ _dst_if }}'.
+              Both must sit behind different managed FortiGate interfaces ({{ managed_interfaces | join(', ') }}).
+            quiet: true
+
+        - name: Look for an existing intent in NetBox
+          ansible.builtin.uri:
+            url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/?limit=500"
+            headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+          register: _existing_rules
+
+        - name: Reject duplicates
+          ansible.builtin.assert:
+            that: _dupes | length == 0
+            fail_msg: "Already covered by NetBox Firewall Rule {{ _dupes | map(attribute='rule_name') | join(', ') }}."
+            quiet: true
+          vars:
+            _dupes: >-
+              {{ _existing_rules.json.results
+                 | selectattr('source._content_type', 'equalto', 'ipam.' ~ _src.kind)
+                 | selectattr('destination._content_type', 'equalto', 'ipam.' ~ _dst.kind)
+                 | selectattr('source.id', 'equalto', _src.id)
+                 | selectattr('destination.id', 'equalto', _dst.id)
+                 | selectattr('port', 'equalto', fw_request.port)
+                 | selectattr('protocol', 'equalto', fw_request.protocol)
+                 | rejectattr('rule_status', 'equalto', 'decommissioned') | list }}
+
+        - name: Ask the FortiGate whether the flow is already allowed
+          ansible.builtin.include_tasks: tasks/fgt_policy_lookup.yml
+          vars:
+            _lk: { srcintf: "{{ _src_if }}", src: "{{ _src.ip }}", dst: "{{ _dst.ip }}", protocol: "{{ fw_request.protocol }}", port: "{{ fw_request.port }}" }
+
+        - name: Reject flows that are already permitted
+          ansible.builtin.assert:
+            that: (_lookup.policy_id | int) == 0
+            fail_msg: "This flow is already permitted by FortiGate policy {{ _lookup.policy_id }}. No change needed."
+            quiet: true
+
+        - name: Record the intent in NetBox (status planned)
+          ansible.builtin.uri:
+            url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/"
+            method: POST
+            headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+            body_format: json
+            body:
+              rule_name: "{{ policy_name_prefix }}{{ ritm_number }}"
+              device: "{{ _fgt_device_id | int }}"
+              source: { app_label: ipam, model: "{{ _src.kind }}", object_id: "{{ _src.id | int }}" }
+              destination: { app_label: ipam, model: "{{ _dst.kind }}", object_id: "{{ _dst.id | int }}" }
+              protocol: "{{ fw_request.protocol }}"
+              port: "{{ fw_request.port | int }}"
+              action: accept
+              rule_status: planned
+              src_interface: "{{ _src_if }}"
+              dst_interface: "{{ _dst_if }}"
+              request_number: "{{ ritm_number }}"
+              justification: "{{ fw_request.app_name }}: {{ fw_request.justification }}"
+            status_code: 201
+          vars:
+            _fgt_device_id: "{{ _fgt_ips.json.results[0].assigned_object.device.id }}"
+          register: _nb_rule
+
+        - name: Allocate the FortiGate policy id
+          ansible.builtin.uri:
+            url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/{{ _nb_rule.json.id }}/"
+            method: PATCH
+            headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+            body_format: json
+            body: { policy_id: "{{ (policy_id_base + _nb_rule.json.id) | int }}" }
+
+      rescue:
+        - name: Reject the request with the reason
+          ansible.builtin.include_tasks: tasks/snow_ritm_update.yml
+          vars:
+            _ritm_sys_id: "{{ ritm_sys_id }}"
+            _ritm_state: 4
+            _note: |
+              [AAP] Request rejected - no change was made.
+              Reason: {{ ansible_failed_result.msg | default(ansible_failed_result) }}
+
+        - name: Stop the workflow
+          ansible.builtin.fail:
+            msg: "Request {{ ritm_number }} rejected: {{ ansible_failed_result.msg | default('validation failed') }}"
+
+    - name: Confirm validation to the requester
+      ansible.builtin.include_tasks: tasks/snow_ritm_update.yml
+      vars:
+        _ritm_sys_id: "{{ ritm_sys_id }}"
+        _note: |
+          [AAP] Validation passed.
+          Source      : {{ _src.name }} ({{ _src.cidr }}, NetBox {{ _src.kind }} {{ _src.id }}) via {{ _src_if }}
+          Destination : {{ _dst.name }} ({{ _dst.cidr }}, NetBox {{ _dst.kind }} {{ _dst.id }}) via {{ _dst_if }}
+          Guardrails  : passed. FortiGate lookup: currently denied (implicit deny).
+          Intent recorded in NetBox: Firewall Rule {{ policy_name_prefix }}{{ ritm_number }} (planned).
+
+    - name: Pass the request to the next workflow nodes
+      ansible.builtin.set_stats:
+        data:
+          ritm_sys_id: "{{ ritm_sys_id }}"
+          ritm_number: "{{ ritm_number }}"
+          fw_request: "{{ fw_request }}"
+          nb_rule_id: "{{ _nb_rule.json.id }}"

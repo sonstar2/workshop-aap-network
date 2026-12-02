@@ -1,0 +1,22 @@
+---
+# Read FortiGate policies/addresses/services and normalise the policies NetBox owns
+# (any policy touching managed_interfaces). Out: _running {policyid: {...}}, _running_objects {name: value}
+- name: Read policies, addresses and services
+  fortinet.fortios.fortios_configuration_fact:
+    vdom: "{{ fgt_vdom }}"
+    access_token: "{{ fgt_token }}"
+    selectors:
+      - selector: firewall_policy
+      - selector: firewall_address
+      - selector: firewall_service_custom
+  delegate_to: "{{ fgt_inventory_host }}"
+  register: _fgt_facts
+
+- name: Index the raw results
+  ansible.builtin.set_fact:
+    _raw_policies: "{{ _fgt_facts.meta[0].results | default([]) }}"
+    _raw_addresses: "{{ _fgt_facts.meta[1].results | default([]) }}"
+    _raw_services: "{{ _fgt_facts.meta[2].results | default([]) }}"
+
+- name: Normalise
+  ansible.builtin.include_tasks: fgt_normalize.yml

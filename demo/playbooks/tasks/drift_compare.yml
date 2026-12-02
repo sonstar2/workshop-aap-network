@@ -1,0 +1,46 @@
+---
+# Compare intended (NetBox) with running (FortiGate). In: _intents, _running, _running_objects.
+# Out: _drift {found, missing, unexpected, changed, objects, intended, running}
+- name: Normalise the intent the same way as the running config
+  ansible.builtin.set_fact:
+    _intended: >-
+      {%- set out = {} -%}
+      {%- for i in _intents -%}
+        {%- set _ = out.update({(i.policyid | string): {
+            'name': i.name, 'srcintf': i.srcintf, 'dstintf': i.dstintf,
+            'srcaddr': i.src.addr_name, 'dstaddr': i.dst.addr_name, 'service': i.service_name,
+            'action': i.action, 'status': 'enable'}}) -%}
+      {%- endfor -%}
+      {{ out }}
+    _intended_objects: >-
+      {%- set out = {} -%}
+      {%- for i in _intents -%}
+        {%- set _ = out.update({i.src.addr_name: i.src.subnet, i.dst.addr_name: i.dst.subnet,
+            i.service_name: ('tcp:' ~ (i.port if i.protocol == 'tcp' else '') ~ ' udp:' ~ (i.port if i.protocol == 'udp' else ''))}) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Compute the drift
+  ansible.builtin.set_fact:
+    _drift:
+      missing: "{{ _intended.keys() | difference(_running.keys()) | list }}"
+      unexpected: "{{ _running.keys() | difference(_intended.keys()) | list }}"
+      changed: >-
+        {%- set out = [] -%}
+        {%- for k in _intended.keys() | intersect(_running.keys()) if _intended[k] != _running[k] -%}
+        {%- set _ = out.append(k) -%}
+        {%- endfor -%}
+        {{ out }}
+      objects: >-
+        {%- set out = [] -%}
+        {%- for n, v in _intended_objects.items() if (_running_objects[n] | default('MISSING')) | string != v | string -%}
+        {%- set _ = out.append(n) -%}
+        {%- endfor -%}
+        {{ out }}
+      intended: "{{ _intended }}"
+      running: "{{ _running }}"
+
+- name: Summarise
+  ansible.builtin.set_fact:
+    _drift: >-
+      {{ _drift | combine({'found': (_drift.missing + _drift.unexpected + _drift.changed + _drift.objects) | length > 0}) }}

@@ -1,0 +1,50 @@
+---
+# Make the FortiGate match one intended rule (idempotent). In: _intent
+- name: "Address {{ _intent.src.addr_name }} / {{ _intent.dst.addr_name }}"
+  fortinet.fortios.fortios_firewall_address:
+    vdom: "{{ fgt_vdom }}"
+    access_token: "{{ fgt_token }}"
+    state: present
+    firewall_address:
+      name: "{{ item.addr_name }}"
+      type: ipmask
+      subnet: "{{ item.subnet }}"
+      comment: "NetBox {{ item.kind }} {{ item.id }} - managed by AAP"
+  loop: "{{ [_intent.src, _intent.dst] }}"
+  loop_control:
+    label: "{{ item.addr_name }} {{ item.subnet }}"
+  delegate_to: "{{ fgt_inventory_host }}"
+
+- name: "Service {{ _intent.service_name }}"
+  fortinet.fortios.fortios_firewall_service_custom:
+    vdom: "{{ fgt_vdom }}"
+    access_token: "{{ fgt_token }}"
+    state: present
+    firewall_service_custom:
+      name: "{{ _intent.service_name }}"
+      protocol: TCP/UDP/SCTP
+      tcp_portrange: "{{ (_intent.port | string) if _intent.protocol == 'tcp' else omit }}"
+      udp_portrange: "{{ (_intent.port | string) if _intent.protocol == 'udp' else omit }}"
+      comment: Managed by AAP
+  delegate_to: "{{ fgt_inventory_host }}"
+
+- name: "Policy {{ _intent.policyid }} {{ _intent.name }}"
+  fortinet.fortios.fortios_firewall_policy:
+    vdom: "{{ fgt_vdom }}"
+    access_token: "{{ fgt_token }}"
+    state: present
+    firewall_policy:
+      policyid: "{{ _intent.policyid | int }}"
+      name: "{{ _intent.name }}"
+      srcintf: [{ name: "{{ _intent.srcintf }}" }]
+      dstintf: [{ name: "{{ _intent.dstintf }}" }]
+      srcaddr: [{ name: "{{ _intent.src.addr_name }}" }]
+      dstaddr: [{ name: "{{ _intent.dst.addr_name }}" }]
+      service: [{ name: "{{ _intent.service_name }}" }]
+      action: "{{ _intent.action }}"
+      status: enable
+      schedule: always
+      logtraffic: all
+      nat: disable
+      comments: "NetBox firewall_rule {{ _intent.rule_id }} - managed by AAP. Do not edit by hand."
+  delegate_to: "{{ fgt_inventory_host }}"

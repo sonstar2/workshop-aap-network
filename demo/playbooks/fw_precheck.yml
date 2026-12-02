@@ -1,0 +1,103 @@
+---
+# Workflow node 2 - "FW - Pre-checks & Raise Change"
+#   - render the intent from NetBox (the source of truth, not the ticket)
+#   - pre-check evidence: FortiGate policy lookup (expect deny) + real TCP test (expect blocked)
+#   - raise a normal change with plans and evidence, move it to Authorize
+- name: FW - Pre-checks & Raise Change
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/demo.yml
+
+  tasks:
+    - name: Read the planned rule from NetBox
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/{{ nb_rule_id }}/"
+        headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+      register: _rule_resp
+
+    - name: Render the intent
+      ansible.builtin.include_tasks: tasks/nb_rule_intent.yml
+      vars:
+        _rule: "{{ _rule_resp.json }}"
+
+    - name: Pre-check - FortiGate policy lookup
+      ansible.builtin.include_tasks: tasks/fgt_policy_lookup.yml
+      vars:
+        _lk: { srcintf: "{{ _intent.srcintf }}", src: "{{ _intent.src.ip }}", dst: "{{ _intent.dst.ip }}", protocol: "{{ _intent.protocol }}", port: "{{ _intent.port }}" }
+
+    - name: Pre-check - real traffic test (expect blocked)
+      ansible.builtin.include_tasks: tasks/conn_test.yml
+      vars:
+        _ct: { src_ip: "{{ _intent.src.ip }}", dst_ip: "{{ _intent.dst.ip }}", port: "{{ _intent.port }}", protocol: "{{ _intent.protocol }}", expect: false }
+
+    - name: Summarise the pre-check evidence
+      ansible.builtin.set_fact:
+        _pre_evidence: |
+          PRE-CHECK EVIDENCE ({{ now(utc=true).strftime('%Y-%m-%d %H:%M:%S') }} UTC)
+          - FortiGate policy lookup {{ _intent.src.ip }} -> {{ _intent.dst.ip }}:{{ _intent.port }}/{{ _intent.protocol }}: {{ 'implicit deny (no matching policy)' if (_lookup.policy_id | int) == 0 else 'matched policy ' ~ _lookup.policy_id }}
+          - Live TCP test from {{ _conn.host or 'n/a' }}: {{ ('connection blocked' if not _conn.ok else 'CONNECTED (unexpected)') if _conn.tested else 'not run (source is not a managed host)' }}
+
+    - name: Raise the change request
+      servicenow.itsm.change_request:
+        type: normal
+        state: new
+        short_description: "Firewall: {{ _intent.src.name }} -> {{ _intent.dst.name }} {{ _intent.protocol | upper }}/{{ _intent.port }} ({{ ritm_number }})"
+        description: |
+          Requested via {{ ritm_number }} for application '{{ fw_request.app_name }}'.
+          Justification: {{ fw_request.justification }}
+
+          Intended rule (NetBox Firewall Rule {{ _intent.name }}, id {{ _intent.rule_id }}):
+            Firewall   : {{ fgt_device_name }}  policy id {{ _intent.policyid }}
+            Source     : {{ _intent.src.addr_name }} {{ _intent.src.cidr }} (interface {{ _intent.srcintf }})
+            Destination: {{ _intent.dst.addr_name }} {{ _intent.dst.cidr }} (interface {{ _intent.dstintf }})
+            Service    : {{ _intent.service_name }}   Action: {{ _intent.action }}
+        priority: moderate
+        risk: moderate
+        impact: low
+        assignment_group: "{{ snow_assignment_group }}"
+        other:
+          parent: "{{ ritm_sys_id }}"
+          justification: "{{ fw_request.justification }}"
+          implementation_plan: >-
+            Red Hat Ansible Automation Platform workflow 'FW Change - E2E': snapshot FortiGate objects,
+            create address/service objects and policy {{ _intent.policyid }} from the NetBox intent.
+          backout_plan: Automatic. On any failed post-check AAP removes the objects it created and re-verifies the deny.
+          test_plan: >-
+            Automated: FortiGate policy lookup must match policy {{ _intent.policyid }}; live TCP test from the source
+            host must connect; config diff must contain only the intended objects.
+          work_notes: "{{ _pre_evidence }}"
+      register: _chg
+
+    - name: Remember the change
+      ansible.builtin.set_fact:
+        change_sys_id: "{{ _chg.record.sys_id }}"
+        change_number: "{{ _chg.record.number }}"
+
+    - name: Move the change to Authorize (awaiting the network lead)
+      ansible.builtin.include_tasks: tasks/snow_change_to.yml
+      vars:
+        _chg_sys_id: "{{ change_sys_id }}"
+        _target: authorize
+        _note: "[AAP] Pre-checks complete. Waiting for network lead approval in the AAP workflow."
+
+    - name: Link the change in NetBox
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/{{ nb_rule_id }}/"
+        method: PATCH
+        headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+        body_format: json
+        body: { change_number: "{{ change_number }}" }
+
+    - name: Tell the requester
+      ansible.builtin.include_tasks: tasks/snow_ritm_update.yml
+      vars:
+        _ritm_sys_id: "{{ ritm_sys_id }}"
+        _note: "[AAP] Change {{ change_number }} raised with pre-check evidence. Awaiting approval."
+
+    - name: Pass the change to the next nodes
+      ansible.builtin.set_stats:
+        data:
+          change_sys_id: "{{ change_sys_id }}"
+          change_number: "{{ change_number }}"

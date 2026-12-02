@@ -1,0 +1,165 @@
+---
+# One VPC, one public subnet, one RHEL 9 lab host with nested virtualization enabled.
+# The lab host runs containerlab (FortiGate VM + app-web + db-prod) and NetBox.
+# Nested virtualization is set with the AWS CLI because amazon.aws.ec2_instance has no option for it.
+- name: Provision the AWS lab host
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/common.yml
+    - ../vars/secrets.yml
+  environment:
+    AWS_ACCESS_KEY_ID: "{{ vault_aws_access_key_id }}"
+    AWS_SECRET_ACCESS_KEY: "{{ vault_aws_secret_access_key }}"
+    AWS_DEFAULT_REGION: "{{ v_aws_region }}"
+  vars:
+    _tags: { demo: "{{ v_demo_name }}" }
+    _key_path: "{{ playbook_dir }}/../files/demo_key"
+    _ports: ["22", "{{ v_port_fgt_https }}", "{{ v_port_fgt_ssh }}", "{{ v_port_netbox }}", "{{ v_port_status_page }}"]
+
+  tasks:
+    - name: Load generated values
+      ansible.builtin.import_tasks: tasks/load_generated.yml
+
+    - name: Require management CIDRs (AAP egress + presenter)
+      ansible.builtin.assert:
+        that: v_mgmt_cidrs | length > 0
+        fail_msg: Set v_mgmt_cidrs in common.yml (OpenShift NAT egress IPs and your IP, as /32s).
+
+    - name: Require the AWS CLI (sets nested virtualization)
+      ansible.builtin.command: aws --version
+      changed_when: false
+
+    - name: Create the demo SSH key pair locally
+      community.crypto.openssh_keypair:
+        path: "{{ _key_path }}"
+        type: rsa
+        size: 4096
+        comment: "{{ v_demo_name }}"
+
+    - name: Import the public key into EC2
+      amazon.aws.ec2_key:
+        name: "{{ v_demo_name }}"
+        key_material: "{{ lookup('file', _key_path ~ '.pub') }}"
+        tags: "{{ _tags }}"
+
+    - name: Pick the availability zone
+      amazon.aws.aws_az_info:
+      register: _azs
+
+    - name: Create the VPC
+      amazon.aws.ec2_vpc_net:
+        name: "{{ v_demo_name }}"
+        cidr_block: "{{ v_vpc_cidr }}"
+        tags: "{{ _tags }}"
+      register: _vpc
+
+    - name: Create the internet gateway
+      amazon.aws.ec2_vpc_igw:
+        vpc_id: "{{ _vpc.vpc.id }}"
+        tags: "{{ _tags | combine({'Name': v_demo_name}) }}"
+      register: _igw
+
+    - name: Create the subnet
+      amazon.aws.ec2_vpc_subnet:
+        vpc_id: "{{ _vpc.vpc.id }}"
+        cidr: "{{ v_lab_subnet_cidr }}"
+        az: "{{ v_availability_zone if v_availability_zone | length > 0 else _azs.availability_zones[0].zone_name }}"
+        map_public: true
+        tags: "{{ _tags | combine({'Name': v_demo_name ~ '-lab'}) }}"
+      register: _subnet
+
+    - name: Create the route table
+      amazon.aws.ec2_vpc_route_table:
+        vpc_id: "{{ _vpc.vpc.id }}"
+        lookup: tag
+        tags: "{{ _tags | combine({'Name': v_demo_name ~ '-lab'}) }}"
+        subnets: ["{{ _subnet.subnet.id }}"]
+        routes: [{ dest: 0.0.0.0/0, gateway_id: "{{ _igw.gateway_id }}" }]
+
+    - name: Create the security group (management CIDRs only)
+      amazon.aws.ec2_security_group:
+        name: "{{ v_demo_name }}-lab"
+        description: AAP network demo lab host
+        vpc_id: "{{ _vpc.vpc.id }}"
+        tags: "{{ _tags }}"
+        rules: >-
+          {%- set out = [] -%}
+          {%- for cidr in v_mgmt_cidrs -%}{%- for port in _ports -%}
+          {%- set _ = out.append({'proto': 'tcp', 'ports': [port | int], 'cidr_ip': cidr, 'rule_desc': 'mgmt ' ~ port}) -%}
+          {%- endfor -%}{%- endfor -%}
+          {{ out }}
+      register: _sg
+
+    - name: Find the RHEL 9 AMI
+      amazon.aws.ec2_ami_info:
+        owners: ["{{ v_rhel_ami_owner }}"]
+        filters: { name: "{{ v_rhel_ami_name_filter }}", architecture: x86_64 }
+      register: _amis
+
+    - name: Launch the lab host
+      amazon.aws.ec2_instance:
+        name: "{{ v_demo_name }}-lab"
+        image_id: "{{ (_amis.images | sort(attribute='creation_date') | last).image_id }}"
+        instance_type: "{{ v_lab_instance_type }}"
+        key_name: "{{ v_demo_name }}"
+        vpc_subnet_id: "{{ _subnet.subnet.id }}"
+        security_group: "{{ _sg.group_id }}"
+        volumes:
+          - device_name: /dev/sda1
+            ebs: { volume_size: "{{ v_lab_root_gb }}", volume_type: gp3, delete_on_termination: true }
+        tags: "{{ _tags | combine({'role': 'lab'}) }}"
+        state: running
+        wait: true
+      register: _lab
+
+    - name: Read the CPU options
+      ansible.builtin.command: >-
+        aws ec2 describe-instances --instance-ids {{ _lab.instances[0].instance_id }}
+        --query "Reservations[0].Instances[0].CpuOptions.NestedVirtualization" --output text
+      register: _nested
+      changed_when: false
+
+    - name: Enable nested virtualization (instance must be stopped)
+      when: _nested.stdout | trim != 'enabled'
+      block:
+        - name: Stop the lab host
+          amazon.aws.ec2_instance:
+            instance_ids: ["{{ _lab.instances[0].instance_id }}"]
+            state: stopped
+            wait: true
+
+        - name: Turn on nested virtualization
+          ansible.builtin.command: >-
+            aws ec2 modify-instance-cpu-options --instance-id {{ _lab.instances[0].instance_id }}
+            --nested-virtualization enabled
+          changed_when: true
+
+        - name: Start the lab host
+          amazon.aws.ec2_instance:
+            instance_ids: ["{{ _lab.instances[0].instance_id }}"]
+            state: running
+            wait: true
+
+    - name: Allocate and associate an Elastic IP
+      amazon.aws.ec2_eip:
+        device_id: "{{ _lab.instances[0].instance_id }}"
+        in_vpc: true
+        reuse_existing_ip_allowed: true
+        tag_name: demo-lab
+        tag_value: "{{ v_demo_name }}"
+        tags: "{{ _tags | combine({'Name': v_demo_name ~ '-lab', 'demo-lab': v_demo_name}) }}"
+      register: _eip
+
+    - name: Save the environment facts
+      ansible.builtin.include_tasks: tasks/save_generated.yml
+      vars:
+        _generated_updates:
+          g_vpc_id: "{{ _vpc.vpc.id }}"
+          g_lab_instance_id: "{{ _lab.instances[0].instance_id }}"
+          g_lab_public_ip: "{{ _eip.public_ip }}"
+
+    - name: Show the result
+      ansible.builtin.debug:
+        msg: "Lab host {{ _eip.public_ip }} ({{ v_lab_instance_type }}, nested virtualization enabled)"
