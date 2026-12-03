@@ -36,15 +36,15 @@ _eda_credentials_base:
       token: "{{ vault_event_stream_token }}"
       http_header_key: X-Event-Token
 
-# Registry login only when the DE image is private (v_registry_auth: true)
+# Registry login only when the DE image is private (v_registry_auth: true); otherwise removed.
 _eda_registry_credential:
   - name: Demo Registry (EDA)
     organization: "{{ aap_organization_name }}"
     credential_type: Container Registry
-    inputs: { host: "{{ v_registry_host }}", username: "{{ v_registry_username }}", password: "{{ vault_registry_password }}", verify_ssl: true }
+    inputs: { host: "{{ v_registry_host }}", username: "{{ v_registry_username }}", password: "{{ vault_registry_password | default('') }}", verify_ssl: true }
+    state: "{{ 'present' if v_registry_auth | default(false) | bool else 'absent' }}"
 
-eda_credentials: >-
-  {{ _eda_credentials_base + (_eda_registry_credential if v_registry_auth | default(false) | bool else []) }}
+eda_credentials: "{{ _eda_credentials_base + _eda_registry_credential }}"
 
 eda_projects:
   - name: Network Demo

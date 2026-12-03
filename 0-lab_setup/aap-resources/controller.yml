@@ -65,15 +65,19 @@ _controller_credentials_base:
     credential_type: ServiceNow ITSM
     inputs: { instance: "{{ snow_instance_url }}", username: "{{ snow_username }}", password: "{{ vault_snow_password }}" }
 
-# Registry login only when the EE/DE images are private (v_registry_auth: true)
+# Registry login only when the EE/DE images are private (v_registry_auth: true).
+# With false it is declared absent, so a credential left by an earlier run is removed.
 _controller_registry_credential:
   - name: Demo Registry
     organization: "{{ aap_organization_name }}"
     credential_type: Container Registry
-    inputs: { host: "{{ v_registry_host }}", username: "{{ v_registry_username }}", password: "{{ vault_registry_password }}", verify_ssl: true }
+    inputs: { host: "{{ v_registry_host }}", username: "{{ v_registry_username }}", password: "{{ vault_registry_password | default('') }}", verify_ssl: true }
+    state: "{{ 'present' if v_registry_auth | default(false) | bool else 'absent' }}"
 
-controller_credentials: >-
-  {{ _controller_credentials_base + (_controller_registry_credential if v_registry_auth | default(false) | bool else []) }}
+controller_credentials: "{{ _controller_credentials_base + _controller_registry_credential }}"
+
+# Send an empty credential when none is set, so a stale EE -> registry credential link is cleared
+controller_configuration_execution_environments_enforce_defaults: true
 
 _controller_ee:
   name: Network Demo EE
