@@ -1,0 +1,98 @@
+---
+# Workflow node - "FW - Post-check"
+#   - config diff vs the snapshot contains only the intended policy
+#   - FortiGate policy lookup matches the new policy (waits for FortiOS to compile it)
+#   - live TCP test from the source host connects
+# Pass -> evidence on the change, change -> Review. Fail -> reason on the change, then Rollback.
+# demo_inject_failure: true tests the wrong port, to demonstrate the rollback branch.
+- name: FW - Post-check
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/demo.yml
+
+  tasks:
+    - name: Read the planned rule from NetBox
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/{{ nb_rule_id }}/"
+        headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+      register: _rule_resp
+
+    - name: Render the intent
+      ansible.builtin.include_tasks: tasks/nb_rule_intent.yml
+      vars:
+        _rule: "{{ _rule_resp.json }}"
+
+    - name: Verify
+      block:
+        - name: Read the FortiGate after the change
+          ansible.builtin.include_tasks: tasks/fgt_running_state.yml
+
+        - name: Diff against the snapshot
+          ansible.utils.fact_diff:
+            before: "{{ fgt_before }}"
+            after: "{{ _running }}"
+          register: _diff
+
+        - name: Policy lookup
+          ansible.builtin.include_tasks: tasks/fgt_policy_lookup.yml
+          vars:
+            _lk:
+              srcintf: "{{ _intent.srcintf }}"
+              src: "{{ _intent.src.ip }}"
+              dst: "{{ _intent.dst.ip }}"
+              protocol: "{{ _intent.protocol }}"
+              port: "{{ _intent.port }}"
+              expect: "{{ _intent.policyid }}"
+
+        - name: Live traffic test (expect connected)
+          ansible.builtin.include_tasks: tasks/conn_test.yml
+          vars:
+            _ct:
+              src_ip: "{{ _intent.src.ip }}"
+              dst_ip: "{{ _intent.dst.ip }}"
+              port: "{{ (_intent.port | int) + (1 if demo_inject_failure | bool else 0) }}"
+              protocol: "{{ _intent.protocol }}"
+              expect: true
+
+        - name: Assertions
+          ansible.builtin.assert:
+            that:
+              - (_running.keys() | difference(fgt_before.keys()) | list) == [_intent.policyid | string]
+              - (fgt_before.keys() | difference(_running.keys()) | list) | length == 0
+              - (_lookup.policy_id | int) == (_intent.policyid | int)
+              - (not _conn.tested) or _conn.ok
+            fail_msg: >-
+              Post-check failed: new policies {{ _running.keys() | difference(fgt_before.keys()) | list }},
+              lookup matched {{ _lookup.policy_id }} (want {{ _intent.policyid }}),
+              live test on port {{ (_intent.port | int) + (1 if demo_inject_failure | bool else 0) }}
+              {{ 'connected' if _conn.ok else 'BLOCKED' }}.
+
+      rescue:
+        - name: Record why the post-check failed (the Rollback node acts on it)
+          servicenow.itsm.api:
+            resource: change_request
+            action: patch
+            sys_id: "{{ change_sys_id }}"
+            data:
+              work_notes: |
+                [AAP] POST-CHECK FAILED - starting automatic rollback
+                {{ ansible_failed_result.msg | default(ansible_failed_result) }}
+
+        - name: Fail so the workflow takes the Rollback branch
+          ansible.builtin.fail:
+            msg: "Post-check of {{ change_number }} failed: {{ ansible_failed_result.msg | default('see change work notes') }}"
+
+    - name: Change -> Review with evidence
+      ansible.builtin.include_tasks: tasks/snow_change_to.yml
+      vars:
+        _chg_sys_id: "{{ change_sys_id }}"
+        _target: review
+        _note: |
+          POST-CHECK EVIDENCE ({{ now(utc=true).strftime('%Y-%m-%d %H:%M:%S') }} UTC)
+          - Config diff: only policy {{ _intent.policyid }} ({{ _intent.name }}) added
+          - FortiGate policy lookup: matched policy {{ _lookup.policy_id }}
+          - Live TCP test from {{ _conn.host or 'n/a' }}: {{ ('CONNECTED' if _conn.ok else 'blocked') if _conn.tested else 'not run' }}
+          Diff:
+          {{ _diff.diff_lines | default([]) | join('\n') }}

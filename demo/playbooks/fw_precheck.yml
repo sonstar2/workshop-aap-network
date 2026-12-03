@@ -76,7 +76,7 @@
         change_number: "{{ _chg.record.number }}"
 
     # Assess = awaiting approval. The change model only moves on when approvals are approved,
-    # which FW - Implement & Verify records after the AAP approval node.
+    # which FW - Snapshot records after the AAP approval node.
     - name: Move the change to Assess (awaiting the network lead)
       ansible.builtin.include_tasks: tasks/snow_change_to.yml
       vars:

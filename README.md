@@ -130,14 +130,15 @@ policy IDs."
    - Show the new **planned** Firewall Rule in NetBox, linked to the IP objects.
 2. **Pre-checks & Raise Change.** The FortiGate policy lookup reports *implicit deny*, and a live
    TCP test from app-web is blocked. A **normal change** is raised with plans and this evidence,
-   and moved to Authorize.
+   and moved to Assess (awaiting approval).
 3. **Approval node.** "Your network lead approves here." Approve in AAP; the approval is mirrored
    to ServiceNow.
-4. **Implement & Verify.** The playbook snapshots the FortiGate, attaches the config backup to the
-   change, and creates the address objects, service and policy. Then it checks that the config diff
-   contains only the new policy, the policy lookup matches it, and the live TCP test connects.
-   **The status page turns green.**
-5. **Close Out.** The NetBox rule becomes **active**, the change is closed *successful* with
+4. **Snapshot.** The change moves to Implement (AAP records the approval on ServiceNow's approval
+   records). The managed policies are snapshotted and the full config backup is attached to the change.
+5. **Implement.** Address objects, service and policy are created from the NetBox intent.
+6. **Post-check.** The config diff against the snapshot contains only the new policy, the policy lookup
+   matches it, and the live TCP test connects. **The status page turns green.**
+7. **Close Out.** The NetBox rule becomes **active**, the change is closed *successful* with
    evidence, and the RITM is closed complete.
 
 **Act 3: Drift (5 min).** "Friday night, someone 'just quickly' fixes something by hand."
@@ -152,9 +153,12 @@ policy IDs."
 **Optional Act 4: Guardrail (1 min).** Order a request with source `any`. It is rejected, the RITM
 is closed with the reason, and nothing changes.
 
-**Optional: Automatic rollback.** Relaunch the workflow on a new RITM with extra var
-`demo_inject_failure: true`. The post-check tests the wrong port, AAP removes exactly what it
-created, re-verifies the deny, and closes the change as *unsuccessful*.
+**Optional: Automatic rollback (great on the workflow graph).** In AAP, add the extra var
+`demo_inject_failure: true` to the **FW - Post-check** job template, then order a new request in
+ServiceNow as usual (remove the extra var afterwards).
+Post-check tests the wrong port and fails, the workflow visibly takes the **Rollback** branch, AAP removes
+exactly what the change created (based on the snapshot), proves the deny is back, and **Close Failed
+Change** closes the change as *unsuccessful* with the reason in the work notes.
 
 **Close.** "Everything you saw, including this environment, is code in Git. Next steps are your
 F5 and your Cisco/HP switches: same pattern, different collections."

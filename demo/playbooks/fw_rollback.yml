@@ -1,0 +1,76 @@
+---
+# Workflow node - "FW - Rollback" (after a failed Implement or Post-check)
+# Removes exactly what this change created (anything not in the snapshot), then proves the flow is
+# denied again. Success -> Close Failed Change. Failure -> the workflow stops for a human.
+- name: FW - Rollback
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/demo.yml
+
+  tasks:
+    - name: Read the planned rule from NetBox
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/{{ nb_rule_id }}/"
+        headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+      register: _rule_resp
+
+    - name: Render the intent
+      ansible.builtin.include_tasks: tasks/nb_rule_intent.yml
+      vars:
+        _rule: "{{ _rule_resp.json }}"
+
+    - name: Remove the policy this change created
+      fortinet.fortios.fortios_firewall_policy:
+        vdom: "{{ fgt_vdom }}"
+        access_token: "{{ fgt_token }}"
+        state: absent
+        firewall_policy: { policyid: "{{ _intent.policyid | int }}" }
+      delegate_to: "{{ fgt_inventory_host }}"
+      when: (_intent.policyid | string) not in fgt_before
+
+    - name: Remove address objects this change created
+      fortinet.fortios.fortios_firewall_address:
+        vdom: "{{ fgt_vdom }}"
+        access_token: "{{ fgt_token }}"
+        state: absent
+        firewall_address: { name: "{{ item }}" }
+      delegate_to: "{{ fgt_inventory_host }}"
+      loop: "{{ [_intent.src.addr_name, _intent.dst.addr_name] | reject('in', fgt_before_objects) | list }}"
+
+    - name: Remove the service this change created
+      fortinet.fortios.fortios_firewall_service_custom:
+        vdom: "{{ fgt_vdom }}"
+        access_token: "{{ fgt_token }}"
+        state: absent
+        firewall_service_custom: { name: "{{ _intent.service_name }}" }
+      delegate_to: "{{ fgt_inventory_host }}"
+      when: _intent.service_name not in fgt_before_objects
+
+    - name: Verify the flow is denied again
+      ansible.builtin.include_tasks: tasks/fgt_policy_lookup.yml
+      vars:
+        _lk:
+          srcintf: "{{ _intent.srcintf }}"
+          src: "{{ _intent.src.ip }}"
+          dst: "{{ _intent.dst.ip }}"
+          protocol: "{{ _intent.protocol }}"
+          port: "{{ _intent.port }}"
+          expect: 0
+
+    - name: Require the original state
+      ansible.builtin.assert:
+        that: (_lookup.policy_id | int) == 0
+        fail_msg: "Rollback did not restore the deny (lookup matched policy {{ _lookup.policy_id }}). Manual action needed."
+
+    - name: Record the rollback on the change
+      servicenow.itsm.api:
+        resource: change_request
+        action: patch
+        sys_id: "{{ change_sys_id }}"
+        data:
+          work_notes: |
+            [AAP] AUTOMATIC ROLLBACK COMPLETE
+            Removed policy {{ _intent.policyid }} and the objects this change created (snapshot-based).
+            Verification: FortiGate policy lookup = implicit deny (original state restored).

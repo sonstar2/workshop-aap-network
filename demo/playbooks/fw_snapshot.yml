@@ -1,0 +1,65 @@
+---
+# Workflow node (after the approval node) - "FW - Snapshot"
+#   - change -> Implement (approvals recorded in ServiceNow)
+#   - snapshot the FortiGate: managed policies + object names (passed on to post-check / rollback)
+#   - full configuration backup attached to the change
+# A failure here means nothing was changed: the workflow goes straight to Close Failed Change.
+- name: FW - Snapshot
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/demo.yml
+
+  tasks:
+    - name: Change -> Implement
+      ansible.builtin.include_tasks: tasks/snow_change_to.yml
+      vars:
+        _chg_sys_id: "{{ change_sys_id }}"
+        _target: implement
+        _note: "[AAP] Approved by the network lead in the AAP workflow. Pre-change snapshot started (job {{ tower_job_id | default('local') }})."
+
+    - name: Read the FortiGate before the change
+      ansible.builtin.include_tasks: tasks/fgt_running_state.yml
+
+    - name: Full configuration backup
+      ansible.builtin.uri:
+        url: "https://{{ fgt_host }}/api/v2/monitor/system/config/backup?scope=global"
+        headers: { Authorization: "Bearer {{ fgt_token }}" }
+        validate_certs: false
+        dest: "/tmp/{{ fgt_device_name }}-{{ change_number }}-pre.conf"
+        return_content: false
+      register: _backup
+      failed_when: false
+
+    - name: Attach the backup to the change
+      servicenow.itsm.change_request:
+        sys_id: "{{ change_sys_id }}"
+        attachments:
+          - path: "/tmp/{{ fgt_device_name }}-{{ change_number }}-pre.conf"
+            name: "{{ fgt_device_name }}-{{ change_number }}-pre.conf"
+            type: text/plain
+      when: (_backup.status | default(0)) == 200
+      failed_when: false
+
+    - name: Record the snapshot on the change
+      servicenow.itsm.api:
+        resource: change_request
+        action: patch
+        sys_id: "{{ change_sys_id }}"
+        data:
+          work_notes: |
+            [AAP] PRE-CHANGE SNAPSHOT
+            Managed policies on {{ fgt_device_name }}: {{ _running.keys() | list | join(', ') or 'none' }}
+            Full configuration backup: {{ 'attached' if (_backup.status | default(0)) == 200 else 'not available' }}
+
+    - name: Keep the snapshot for this run (local runs)
+      ansible.builtin.set_fact:
+        fgt_before: "{{ _running }}"
+        fgt_before_objects: "{{ _running_objects.keys() | list }}"
+
+    - name: Pass the snapshot to Implement, Post-check and Rollback
+      ansible.builtin.set_stats:
+        data:
+          fgt_before: "{{ fgt_before }}"
+          fgt_before_objects: "{{ fgt_before_objects }}"

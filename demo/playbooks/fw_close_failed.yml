@@ -1,6 +1,7 @@
 ---
 # Workflow failure path - "FW - Close Failed Change"
-# Reached when the approval is denied/times out, or implementation failed (already rolled back).
+# Reached when the approval is denied/times out, the snapshot failed (nothing changed), or after
+# Rollback undid a failed Implement / Post-check.
 #   NetBox rule -> decommissioned, change -> Canceled (never approved) or Closed unsuccessful,
 #   RITM -> Closed Incomplete.
 - name: FW - Close Failed Change
@@ -41,7 +42,9 @@
         _chg_sys_id: "{{ change_sys_id }}"
         _target: closed
         _close_code: unsuccessful
-        _close_notes: Post-checks failed. AAP rolled the change back automatically and verified the original state.
+        _close_notes: >-
+          Implementation did not pass its automated checks. Any configuration this change created was
+          rolled back automatically and the original state was verified (see work notes).
       when: not _never_approved
 
     - name: Close the request item as incomplete
@@ -50,5 +53,5 @@
         _ritm_sys_id: "{{ ritm_sys_id }}"
         _ritm_state: 4
         _note: >-
-          [AAP] {{ 'The change was not approved.' if _never_approved else 'The change failed its automated tests and was rolled back.' }}
+          [AAP] {{ 'The change was not approved.' if _never_approved else 'The change did not pass its automated checks and was rolled back.' }}
           See {{ change_number }} for details. No access was granted.

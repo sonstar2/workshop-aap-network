@@ -148,8 +148,16 @@ controller_templates:
       description: "Read the RITM, validate (schema, guardrails, NetBox), record a planned NetBox Firewall Rule" }
   - { <<: *jt, name: FW - Pre-checks & Raise Change, playbook: demo/playbooks/fw_precheck.yml,
       description: "Policy lookup + live test (expect deny), raise the change with evidence" }
-  - { <<: *jt, name: FW - Implement & Verify, playbook: demo/playbooks/fw_implement.yml,
-      description: "Snapshot, apply the NetBox intent, post-checks, automatic rollback on failure" }
+  - { <<: *jt, name: FW - Snapshot, playbook: demo/playbooks/fw_snapshot.yml,
+      description: "Change -> Implement, snapshot managed policies, attach full config backup" }
+  - { <<: *jt, name: FW - Implement, playbook: demo/playbooks/fw_apply.yml,
+      description: "Apply the NetBox intent: address objects, service, policy" }
+  - { <<: *jt, name: FW - Post-check, playbook: demo/playbooks/fw_postcheck.yml,
+      description: "Diff vs snapshot, policy lookup, live traffic test; evidence on the change" }
+  - { <<: *jt, name: FW - Rollback, playbook: demo/playbooks/fw_rollback.yml,
+      description: "Remove what the change created (snapshot-based), verify the deny is back" }
+  # Replaced by Snapshot / Implement / Post-check / Rollback
+  - { name: FW - Implement & Verify, organization: "{{ aap_organization_name }}", state: absent }
   - { <<: *jt, name: FW - Close Out, playbook: demo/playbooks/fw_closeout.yml,
       description: "NetBox rule active, change closed successful, RITM closed complete" }
   - { <<: *jt, name: FW - Close Failed Change, playbook: demo/playbooks/fw_close_failed.yml,
@@ -167,7 +175,7 @@ controller_templates:
 controller_workflows:
   - name: FW Change - E2E
     organization: "{{ aap_organization_name }}"
-    description: ServiceNow request -> validate -> change -> approve -> implement -> verify -> close
+    description: ServiceNow request -> validate -> change -> approve -> snapshot -> implement -> post-check -> close (rollback on failure)
     ask_variables_on_launch: true
     allow_simultaneous: true
     workflow_nodes:
@@ -184,13 +192,29 @@ controller_workflows:
           description: Review the change in ServiceNow (pre-check evidence attached) and approve to implement.
           timeout: 1800
         related:
+          success_nodes: [{ identifier: snapshot }]
+          failure_nodes: [{ identifier: close_failed }]
+      # snapshot fails -> nothing changed -> close failed; implement/post-check fails -> rollback
+      - identifier: snapshot
+        unified_job_template: { name: FW - Snapshot, type: job_template, organization: { name: "{{ aap_organization_name }}" } }
+        related:
           success_nodes: [{ identifier: implement }]
           failure_nodes: [{ identifier: close_failed }]
       - identifier: implement
-        unified_job_template: { name: FW - Implement & Verify, type: job_template, organization: { name: "{{ aap_organization_name }}" } }
+        unified_job_template: { name: FW - Implement, type: job_template, organization: { name: "{{ aap_organization_name }}" } }
+        related:
+          success_nodes: [{ identifier: postcheck }]
+          failure_nodes: [{ identifier: rollback }]
+      - identifier: postcheck
+        unified_job_template: { name: FW - Post-check, type: job_template, organization: { name: "{{ aap_organization_name }}" } }
         related:
           success_nodes: [{ identifier: closeout }]
-          failure_nodes: [{ identifier: close_failed }]
+          failure_nodes: [{ identifier: rollback }]
+      # rollback fails -> workflow stops: a human must look (no automatic close)
+      - identifier: rollback
+        unified_job_template: { name: FW - Rollback, type: job_template, organization: { name: "{{ aap_organization_name }}" } }
+        related:
+          success_nodes: [{ identifier: close_failed }]
       - identifier: closeout
         unified_job_template: { name: FW - Close Out, type: job_template, organization: { name: "{{ aap_organization_name }}" } }
       - identifier: close_failed

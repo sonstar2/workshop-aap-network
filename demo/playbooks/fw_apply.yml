@@ -1,0 +1,35 @@
+---
+# Workflow node - "FW - Implement"
+# Applies the NetBox intent to the FortiGate (address objects, service, policy). Idempotent.
+# Failure -> Rollback (removes whatever this change created, using the snapshot).
+- name: FW - Implement
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/demo.yml
+
+  tasks:
+    - name: Read the planned rule from NetBox
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/plugins/custom-objects/firewall-rule/{{ nb_rule_id }}/"
+        headers: { Authorization: "{{ netbox_auth_header }}", Accept: application/json }
+      register: _rule_resp
+
+    - name: Render the intent
+      ansible.builtin.include_tasks: tasks/nb_rule_intent.yml
+      vars:
+        _rule: "{{ _rule_resp.json }}"
+
+    - name: Apply the intent to the FortiGate
+      ansible.builtin.include_tasks: tasks/fgt_apply_intent.yml
+
+    - name: Record the implementation on the change
+      servicenow.itsm.api:
+        resource: change_request
+        action: patch
+        sys_id: "{{ change_sys_id }}"
+        data:
+          work_notes: >-
+            [AAP] Implemented on {{ fgt_device_name }}: address objects {{ _intent.src.addr_name }}, {{ _intent.dst.addr_name }},
+            service {{ _intent.service_name }}, policy {{ _intent.policyid }} ({{ _intent.name }}). Post-checks next.
