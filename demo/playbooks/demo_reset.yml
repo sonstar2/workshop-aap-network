@@ -2,7 +2,7 @@
 # "Demo - Reset": return to the starting point so the demo can be run again.
 #   FortiGate: remove every policy on the managed interfaces and the AAP-managed objects
 #   NetBox:    delete all Firewall Rules
-#   ServiceNow: close any still-open Firewall Access Request items (optional, snow_cat_item_sys_id)
+#   ServiceNow: close still-open Firewall Access Request items (snow_cat_item_sys_id) and cancel open demo changes
 - name: Demo - Reset
   hosts: localhost
   connection: local
@@ -77,6 +77,22 @@
         sys_id: "{{ item.sys_id }}"
         data: { state: "7", work_notes: "[AAP] Closed by demo reset." }
       loop: "{{ _open.record | default([]) }}"
+      loop_control:
+        label: "{{ item.number }}"
+
+    - name: Find open demo changes
+      servicenow.itsm.api_info:
+        resource: change_request
+        sysparm_query: "short_descriptionSTARTSWITHFirewall: ^active=true"
+        columns: [sys_id, number]
+      register: _open_changes
+
+    - name: Cancel them
+      servicenow.itsm.change_request:
+        sys_id: "{{ item.sys_id }}"
+        state: canceled
+        other: { work_notes: "[AAP] Cancelled by demo reset." }
+      loop: "{{ _open_changes.record }}"
       loop_control:
         label: "{{ item.number }}"
 

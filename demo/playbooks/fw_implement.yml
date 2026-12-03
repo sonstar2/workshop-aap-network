@@ -75,10 +75,16 @@
             after: "{{ _running }}"
           register: _diff
 
-        - name: Post-check - policy lookup
+        - name: Post-check - policy lookup (waits for FortiOS to compile the new policy)
           ansible.builtin.include_tasks: tasks/fgt_policy_lookup.yml
           vars:
-            _lk: { srcintf: "{{ _intent.srcintf }}", src: "{{ _intent.src.ip }}", dst: "{{ _intent.dst.ip }}", protocol: "{{ _intent.protocol }}", port: "{{ _intent.port }}" }
+            _lk:
+              srcintf: "{{ _intent.srcintf }}"
+              src: "{{ _intent.src.ip }}"
+              dst: "{{ _intent.dst.ip }}"
+              protocol: "{{ _intent.protocol }}"
+              port: "{{ _intent.port }}"
+              expect: "{{ _intent.policyid }}"
 
         - name: Post-check - live traffic test (expect connected)
           ansible.builtin.include_tasks: tasks/conn_test.yml

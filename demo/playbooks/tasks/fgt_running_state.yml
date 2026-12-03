@@ -8,7 +8,7 @@
     selectors:
       - selector: firewall_policy
       - selector: firewall_address
-      - selector: firewall_service_custom
+      - selector: firewall.service_custom
   delegate_to: "{{ fgt_inventory_host }}"
   register: _fgt_facts
 

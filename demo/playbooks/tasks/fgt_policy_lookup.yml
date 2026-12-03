@@ -1,16 +1,32 @@
 ---
 # Ask the FortiGate which policy would match a flow (no traffic needed).
-# In: _lk {srcintf, src, dst, protocol, port}. Out: _lookup {policy_id (0 = implicit deny), raw}
+# In: _lk {srcintf, src, dst, protocol, port, expect (optional policy id)}.
+# Out: _lookup {policy_id (0 = implicit deny), raw}
+# FortiOS 8.0 needs sourceport for TCP/UDP lookups; without it the API answers error_internal
+# whenever a candidate policy exists. Any ephemeral port works.
 - name: "Policy lookup {{ _lk.src }} -> {{ _lk.dst }}:{{ _lk.port }}/{{ _lk.protocol }}"
   ansible.builtin.uri:
     url: >-
-      https://{{ fgt_host }}/api/v2/monitor/firewall/policy-lookup?vdom={{ fgt_vdom }}&srcintf={{ _lk.srcintf }}&sourceip={{ _lk.src }}&dest={{ _lk.dst }}&protocol={{ 6 if _lk.protocol == 'tcp' else 17 }}&destport={{ _lk.port }}
+      https://{{ fgt_host }}/api/v2/monitor/firewall/policy-lookup?vdom={{ fgt_vdom }}&srcintf={{ _lk.srcintf }}&sourceip={{ _lk.src }}&sourceport=40000&dest={{ _lk.dst }}&protocol={{ 6 if _lk.protocol == 'tcp' else 17 }}&destport={{ _lk.port }}
     headers: { Authorization: "Bearer {{ fgt_token }}" }
     validate_certs: false
   register: _lk_raw
+  # Right after a policy change FortiOS recompiles and briefly answers error_internal / no match.
+  until: >-
+    (_lk_raw.json.results.success | default(false) | bool)
+    and (_lk.expect is not defined or (_lk_raw.json.results.policy_id | default(0) | int) == (_lk.expect | int))
+  retries: 10
+  delay: 3
+  failed_when: false
+
+- name: Require a successful lookup (an error must not read as "denied")
+  ansible.builtin.assert:
+    that: _lk_raw.json.results.success | default(false) | bool
+    fail_msg: "FortiGate policy lookup failed: {{ _lk_raw.json.results | default(_lk_raw.json) }}"
+    quiet: true
 
 - name: Interpret the lookup
   ansible.builtin.set_fact:
     _lookup:
       policy_id: "{{ (_lk_raw.json.results.policy_id | default(0)) | int }}"
-      raw: "{{ _lk_raw.json.results | default({}) }}"
+      raw: "{{ _lk_raw.json.results }}"

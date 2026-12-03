@@ -43,6 +43,8 @@ controller_credential_types:
         SN_HOST: !unsafe "{{ instance }}"
         SN_USERNAME: !unsafe "{{ username }}"
         SN_PASSWORD: !unsafe "{{ password }}"
+        # PDIs are slow on change state transitions (risk/approval rules); default 10 s times out
+        SN_TIMEOUT: "120"
 
 _controller_credentials_base:
   - name: Demo SSH
@@ -116,7 +118,9 @@ controller_hosts:
   # containerlab host: live traffic tests run here with docker exec
   - name: lab-host
     inventory: Network Demo
-    variables: { ansible_host: "{{ g_lab_public_ip }}", ansible_user: ec2-user }
+    # ansible_connection is explicit: demo plays use connection: local, which a delegated host
+    # would otherwise inherit (the docker exec test would then run inside the EE)
+    variables: { ansible_host: "{{ g_lab_public_ip }}", ansible_user: ec2-user, ansible_connection: ssh }
   # endpoints behind the FortiGate (containers on lab-host; never connected to directly)
   - name: app-web
     inventory: Network Demo

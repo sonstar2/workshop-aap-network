@@ -71,6 +71,8 @@ One EC2 lab host (RHEL 9, nested virtualization, no Marketplace image) running c
 cp 0-lab_setup/vars/common.yml.template  0-lab_setup/vars/common.yml    # fill it
 cp 0-lab_setup/vars/secrets.yml.template 0-lab_setup/vars/secrets.yml   # fill it (optionally ansible-vault encrypt)
 ansible-galaxy collection install -r collections/requirements-local.yml -p collections
+# Python libs the plays need in Ansible's own Python (Homebrew: $(brew --prefix ansible)/libexec/bin/python -m pip install ...)
+#   boto3 botocore netaddr jsonschema
 # macOS only: avoids "A worker was found in a dead state" (Python fork safety + system proxy lookup)
 export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES no_proxy='*'
 ansible-playbook 0-lab_setup/site.yml

@@ -2,7 +2,7 @@
 # Workflow node 2 - "FW - Pre-checks & Raise Change"
 #   - render the intent from NetBox (the source of truth, not the ticket)
 #   - pre-check evidence: FortiGate policy lookup (expect deny) + real TCP test (expect blocked)
-#   - raise a normal change with plans and evidence, move it to Authorize
+#   - raise a normal change with plans and evidence, move it to Assess (awaiting approval)
 - name: FW - Pre-checks & Raise Change
   hosts: localhost
   connection: local
@@ -75,11 +75,13 @@
         change_sys_id: "{{ _chg.record.sys_id }}"
         change_number: "{{ _chg.record.number }}"
 
-    - name: Move the change to Authorize (awaiting the network lead)
+    # Assess = awaiting approval. The change model only moves on when approvals are approved,
+    # which FW - Implement & Verify records after the AAP approval node.
+    - name: Move the change to Assess (awaiting the network lead)
       ansible.builtin.include_tasks: tasks/snow_change_to.yml
       vars:
         _chg_sys_id: "{{ change_sys_id }}"
-        _target: authorize
+        _target: assess
         _note: "[AAP] Pre-checks complete. Waiting for network lead approval in the AAP workflow."
 
     - name: Link the change in NetBox

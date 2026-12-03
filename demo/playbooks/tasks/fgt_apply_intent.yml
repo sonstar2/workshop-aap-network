@@ -20,12 +20,11 @@
     vdom: "{{ fgt_vdom }}"
     access_token: "{{ fgt_token }}"
     state: present
-    firewall_service_custom:
-      name: "{{ _intent.service_name }}"
-      protocol: TCP/UDP/SCTP
-      tcp_portrange: "{{ (_intent.port | string) if _intent.protocol == 'tcp' else omit }}"
-      udp_portrange: "{{ (_intent.port | string) if _intent.protocol == 'udp' else omit }}"
-      comment: Managed by AAP
+    # Built as one dict: omit only works for top-level options, not inside firewall_service_custom.
+    # FortiOS 7.4+ names the protocol "TCP/UDP/UDP-Lite/SCTP".
+    firewall_service_custom: >-
+      {{ {'name': _intent.service_name, 'protocol': 'TCP/UDP/UDP-Lite/SCTP', 'comment': 'Managed by AAP'}
+         | combine({_intent.protocol ~ '_portrange': _intent.port | string}) }}
   delegate_to: "{{ fgt_inventory_host }}"
 
 - name: "Policy {{ _intent.policyid }} {{ _intent.name }}"

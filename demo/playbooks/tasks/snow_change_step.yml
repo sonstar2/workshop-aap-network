@@ -1,23 +1,51 @@
 ---
-# One state transition. In: _step, _chg_sys_id, ansible_loop.last, _note, _close_code, _close_notes
-- name: Approve pending approvals (mirrors the AAP approval into ServiceNow)
-  when: _step == 'scheduled'
+# One change state transition. In: _step, _chg_sys_id, ansible_loop.last, _note, _close_code, _close_notes
+#
+# Current ServiceNow change models only move a normal change Assess -> Authorize -> Scheduled when its
+# approvals are approved (the "Change Model: Check State Transition" business rule blocks setting the
+# state). So for those steps AAP records the approval it already obtained (workflow approval node) on
+# the pending ServiceNow approvals, then waits for ServiceNow to advance the change.
+- name: "Approval-gated step -> {{ _step }}"
+  when: _step in ['authorize', 'scheduled']
   block:
     - name: Find requested approvals
       servicenow.itsm.api_info:
         resource: sysapproval_approver
         sysparm_query: "sysapproval={{ _chg_sys_id }}^state=requested"
+        columns: [sys_id]
       register: _approvals
 
-    - name: Approve them
+    - name: Approve them (mirrors the AAP workflow approval)
       servicenow.itsm.api:
         resource: sysapproval_approver
         action: patch
         sys_id: "{{ item.sys_id }}"
-        data: { state: approved, comments: "Approved in Red Hat Ansible Automation Platform workflow approval." }
+        data:
+          state: approved
+          comments: Approved by the network lead in the Red Hat Ansible Automation Platform workflow approval.
       loop: "{{ _approvals.record }}"
       loop_control:
         label: "{{ item.sys_id }}"
+
+    - name: "Wait for ServiceNow to move the change to {{ _step }} (or beyond)"
+      servicenow.itsm.change_request_info:
+        sys_id: "{{ _chg_sys_id }}"
+      register: _chg_poll
+      until: >-
+        _chg_poll.records[0].state in
+        ['new', 'assess', 'authorize', 'scheduled', 'implement', 'review', 'closed'][['new', 'assess', 'authorize', 'scheduled', 'implement', 'review', 'closed'].index(_step):]
+      retries: 12
+      delay: 5
+      failed_when: false
+
+    # Instances without approval-driven transitions: set the state directly
+    - name: "Fallback: set {{ _step }} directly"
+      servicenow.itsm.change_request:
+        sys_id: "{{ _chg_sys_id }}"
+        state: "{{ _step }}"
+        assignment_group: "{{ snow_assignment_group }}"
+        other: { approval: approved }
+      when: _chg_poll.records[0].state | default('') not in ['authorize', 'scheduled', 'implement', 'review', 'closed'][['authorize', 'scheduled'].index(_step):]
 
 - name: "Change -> {{ _step }}"
   servicenow.itsm.change_request:
@@ -26,6 +54,12 @@
     assignment_group: "{{ snow_assignment_group }}"
     close_code: "{{ _close_code | default(omit) if _step == 'closed' else omit }}"
     close_notes: "{{ _close_notes | default(omit) if _step == 'closed' else omit }}"
-    other: >-
-      {{ ({'approval': 'approved'} if _step == 'scheduled' else {})
-         | combine({'work_notes': _note} if (ansible_loop.last and _note is defined) else {}) }}
+  when: _step not in ['authorize', 'scheduled']
+
+- name: Add the work note
+  servicenow.itsm.api:
+    resource: change_request
+    action: patch
+    sys_id: "{{ _chg_sys_id }}"
+    data: { work_notes: "{{ _note }}" }
+  when: ansible_loop.last and _note is defined
