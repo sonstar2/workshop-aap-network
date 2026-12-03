@@ -30,10 +30,73 @@
           - g_snow_cat_item_sys_id is defined
         fail_msg: Fill aap_hostname / v_ee_image / v_de_image and run 01-05 first.
 
+    # EDA only edits an activation that is disabled and stopped. Disable ours first so the role can
+    # apply any change (rulebook, DE, credentials, extra_vars); they are re-enabled after the role.
+    - name: Read existing rulebook activations
+      ansible.builtin.uri:
+        url: "{{ aap_hostname }}/api/eda/v1/activations/?page_size=100"
+        user: "{{ aap_username }}"
+        password: "{{ vault_aap_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs }}"
+      register: _acts
+      failed_when: false
+
+    - name: Disable our activations before the update
+      ansible.builtin.uri:
+        url: "{{ aap_hostname }}/api/eda/v1/activations/{{ item.id }}/disable/"
+        method: POST
+        user: "{{ aap_username }}"
+        password: "{{ vault_aap_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs }}"
+        status_code: [200, 202, 204, 400, 409]
+      loop: "{{ (_acts.json.results | default([])) | selectattr('name', 'in', eda_rulebook_activations | map(attribute='name') | list) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Wait until they are stopped
+      ansible.builtin.uri:
+        url: "{{ aap_hostname }}/api/eda/v1/activations/{{ item.id }}/"
+        user: "{{ aap_username }}"
+        password: "{{ vault_aap_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs }}"
+      register: _stopped
+      until: _stopped.json.status in ['stopped', 'failed', 'error', 'completed']
+      retries: 24
+      delay: 5
+      loop: "{{ (_acts.json.results | default([])) | selectattr('name', 'in', eda_rulebook_activations | map(attribute='name') | list) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
   roles:
     - infra.aap_configuration.dispatch
 
   post_tasks:
+    - name: Read the rulebook activations
+      ansible.builtin.uri:
+        url: "{{ aap_hostname }}/api/eda/v1/activations/?page_size=100"
+        user: "{{ aap_username }}"
+        password: "{{ vault_aap_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs }}"
+      register: _acts_after
+
+    - name: Enable our activations
+      ansible.builtin.uri:
+        url: "{{ aap_hostname }}/api/eda/v1/activations/{{ item.id }}/enable/"
+        method: POST
+        user: "{{ aap_username }}"
+        password: "{{ vault_aap_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs }}"
+        status_code: [200, 202, 204, 400, 409]
+      loop: "{{ _acts_after.json.results | selectattr('name', 'in', eda_rulebook_activations | map(attribute='name') | list)
+                | rejectattr('is_enabled') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
     - name: Read the event stream URL
       ansible.builtin.uri:
         url: "{{ aap_hostname }}/api/eda/v1/event-streams/?name={{ 'FortiGate config changes' | urlencode }}"

@@ -19,7 +19,7 @@
         # Timezone ServiceNow uses to interpret the plugin's sys_updated_on filter
         # (the API user's timezone, else glide.sys.default.tz, else America/Los_Angeles).
         # Wrong value = the poller asks for the wrong window and misses new requests.
-        remote_servicenow_timezone: "{{ snow_timezone }}"
+        remote_servicenow_timezone: "{{ snow_timezone | default('America/Los_Angeles') }}"
 
   rules:
     - name: Launch the firewall change workflow
