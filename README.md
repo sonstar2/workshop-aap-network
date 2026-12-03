@@ -97,7 +97,9 @@ ansible-playbook 0-lab_setup/reset_demo.yml   # runs "Demo - Reset" in AAP, then
 Wake the ServiceNow PDI first, because it hibernates. The smoke test must end with **Demo ready**.
 
 Open these tabs:
-1. App status page: `http://<lab host>`. It should be **red**.
+1. App status page: `http://<lab host>`. It should be **red**. `<lab host>` is the lab EC2 public IP:
+   `g_lab_public_ip` in `0-lab_setup/vars/generated.yml` (the smoke test prints all the URLs).
+   From a terminal: `curl http://<lab host>/api` returns `{"db_reachable": false, ...}`.
 2. ServiceNow Service Portal: the **Firewall Access Request** catalog item.
 3. AAP: **Jobs** view.
 4. NetBox: **Firewall Rules** list.

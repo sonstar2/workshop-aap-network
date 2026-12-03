@@ -96,7 +96,9 @@ controller_projects:
     scm_type: git
     scm_url: "{{ v_git_repo_url }}"
     scm_branch: "{{ v_git_branch }}"
-    scm_update_on_launch: false
+    # Pull the latest commit before each job (cached 60 s), so a git push reaches the next run
+    scm_update_on_launch: true
+    scm_update_cache_timeout: 60
     default_environment: Network Demo EE
     wait: true
 
@@ -115,6 +117,10 @@ controller_hosts:
       ansible_httpapi_use_ssl: true
       ansible_httpapi_validate_certs: false
       ansible_httpapi_port: "{{ v_port_fgt_https }}"
+      # Token as session key: AAP passes -u <machine credential user> to every host, and without a
+      # session key netcommon httpapi sends Basic auth as that user on the first request, replacing
+      # the Bearer token (FortiGate answers 401 "Invalid access token").
+      ansible_httpapi_session_key: { access_token: !unsafe "{{ fgt_token }}" }
   # containerlab host: live traffic tests run here with docker exec
   - name: lab-host
     inventory: Network Demo
