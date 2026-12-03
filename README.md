@@ -48,12 +48,21 @@ One EC2 lab host (RHEL 9, nested virtualization, no Marketplace image) running c
    C8i/M8i/R8i).
 4. **Build and push the EE and DE** to a registry AAP can pull from:
    ```bash
+   # AAP on OpenShift runs x86_64: always build linux/amd64 (required on Apple Silicon Macs,
+   # otherwise jobs and activations fail with "exec format error").
+   podman login registry.redhat.io
    export ANSIBLE_GALAXY_SERVER_AUTOMATION_HUB_TOKEN=<offline token from console.redhat.com>
    cd execution-environment && ansible-builder build -t quay.io/<you>/network-demo-ee:1.0 \
-       --build-arg ANSIBLE_GALAXY_SERVER_AUTOMATION_HUB_TOKEN && podman push quay.io/<you>/network-demo-ee:1.0
+       --build-arg ANSIBLE_GALAXY_SERVER_AUTOMATION_HUB_TOKEN \
+       --extra-build-cli-args="--platform linux/amd64"
+   podman push quay.io/<you>/network-demo-ee:1.0
    cd ../decision-environment && ansible-builder build -f decision-environment.yml \
-       -t quay.io/<you>/network-demo-de:1.0 && podman push quay.io/<you>/network-demo-de:1.0
+       -t quay.io/<you>/network-demo-de:1.0 --extra-build-cli-args="--platform linux/amd64"
+   podman push quay.io/<you>/network-demo-de:1.0
+   # check: both must print linux/amd64
+   podman image inspect quay.io/<you>/network-demo-ee:1.0 quay.io/<you>/network-demo-de:1.0 --format '{{.Os}}/{{.Architecture}}'
    ```
+   Make both quay.io repositories **public** (quay creates them private), or set `v_registry_auth: true`.
 5. **Push this repo** to the Git URL in `v_git_repo_url`. AAP and EDA sync their projects from it.
 
 ## Build

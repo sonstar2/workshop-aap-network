@@ -54,6 +54,8 @@ v_netbox_site: aws-demo
 snow_instance_url: ""                   # https://devXXXXX.service-now.com
 snow_username: admin
 v_snow_catalog_item_name: Firewall Access Request
+# Timezone ServiceNow uses for the API user (EDA poll filter). PDI default with no user/system tz: America/Los_Angeles
+v_snow_timezone: America/Los_Angeles
 
 ## AAP 2.7 (gateway URL)
 aap_hostname: ""                        # https://aap.apps.<cluster>

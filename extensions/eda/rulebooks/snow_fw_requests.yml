@@ -1,7 +1,7 @@
 ---
 # New "Firewall Access Request" RITMs in ServiceNow -> FW Change - E2E workflow.
 # Vars (activation extra_vars / EDA credential): snow_host, snow_username, snow_password,
-#   snow_cat_item_sys_id, aap_organization_name.
+#   snow_cat_item_sys_id, snow_timezone, aap_organization_name.
 # The workflow sets the RITM to Work in Progress at once; the throttle stops the
 # record's own updates from re-triggering it.
 - name: ServiceNow firewall requests
@@ -16,6 +16,10 @@
         table: sc_req_item
         sysparm_query: "cat_item={{ snow_cat_item_sys_id }}^state=1"
         interval: 10
+        # Timezone ServiceNow uses to interpret the plugin's sys_updated_on filter
+        # (the API user's timezone, else glide.sys.default.tz, else America/Los_Angeles).
+        # Wrong value = the poller asks for the wrong window and misses new requests.
+        remote_servicenow_timezone: "{{ snow_timezone }}"
 
   rules:
     - name: Launch the firewall change workflow

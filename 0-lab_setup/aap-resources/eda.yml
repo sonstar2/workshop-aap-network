@@ -75,7 +75,7 @@ eda_rulebook_activations:
     rulebook: snow_fw_requests.yml
     decision_environment: Network Demo DE
     eda_credentials: [AAP controller, ServiceNow PDI (rulebook)]
-    extra_vars: "{{ {'snow_cat_item_sys_id': g_snow_cat_item_sys_id, 'aap_organization_name': aap_organization_name} | to_nice_yaml }}"
+    extra_vars: "{{ {'snow_cat_item_sys_id': g_snow_cat_item_sys_id, 'snow_timezone': v_snow_timezone | default('America/Los_Angeles'), 'aap_organization_name': aap_organization_name} | to_nice_yaml }}"
     enabled: true
   - name: FortiGate drift
     organization: "{{ aap_organization_name }}"
