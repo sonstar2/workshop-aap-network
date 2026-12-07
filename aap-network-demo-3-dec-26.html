@@ -1,0 +1,1956 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Firewall change, from request to drift protection</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@300;400;500;700&family=Red+Hat+Text:wght@300;400;500;700&family=Red+Hat+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* ── RED HAT STANDARD — HTML presentation styles ─────────
+   Canonical layout language aligned to Red Hat Standard PPTX.
+   Paste into <style> of every self-contained deck. */
+
+:root {
+    --rh-red:        #EE0000;
+    --rh-red-dark:   #CC0000;
+    --rh-red-deep:   #5F0000;
+    --rh-black:      #151515;
+    --rh-white:      #FFFFFF;
+    --rh-gray-light: #f5f5f5;
+    --rh-gray-mid:   #e0e0e0;
+    --rh-gray-dark:  #595959;
+    --rh-gray-caption: #999999;
+    --rh-success:    #3d7317;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    font-family: 'Red Hat Text', 'Helvetica Neue', Arial, sans-serif;
+    background: #1a1a1a;
+    color: var(--rh-black);
+    margin: 0;
+    padding: 0;
+    font-size: 16px;
+    overflow: hidden;
+    font-weight: 400;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: geometricPrecision;
+}
+
+h1, h2, h3, h4 {
+    font-family: 'Red Hat Display', 'Helvetica Neue', Arial, sans-serif;
+    text-transform: none;
+    font-weight: 500;
+    color: var(--rh-black);
+    margin: 0;
+}
+
+p, li {
+    font-size: 1em;
+    line-height: 1.45;
+    margin-bottom: 8px;
+}
+
+strong, b { font-weight: 500; }
+
+/* ── SHELL ─────────────────────────────────────────────── */
+.presentation-container {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.deck-container {
+    position: relative;
+    height: 100vh;
+    width: 100%;
+    max-width: 1400px;
+    max-height: 900px;
+    margin: 0 auto;
+}
+
+/* ── SLIDE BASE ────────────────────────────────────────── */
+.slide {
+    width: 95vw;
+    height: 95vh;
+    max-width: 1400px;
+    max-height: 900px;
+    margin: 0 auto;
+    padding: 48px 72px 56px 72px;
+    box-sizing: border-box;
+    display: none !important;
+    flex-direction: column;
+    justify-content: flex-start;
+    overflow: hidden;
+    position: relative;
+    background: var(--rh-white);
+    box-shadow: 0 8px 32px rgba(0,0,0,0.22);
+}
+
+.slide.active {
+    display: flex !important;
+    animation: slideFade 0.25s ease-out;
+}
+
+@keyframes slideFade {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+
+/* OIL footer — OPT-IN ONLY via body.with-oil-footer */
+.with-oil-footer .slide:not(.title-slide) {
+    padding-bottom: 100px;
+}
+.with-oil-footer .slide:not(.title-slide)::after {
+    content: '';
+    position: absolute;
+    bottom: 20px;
+    right: 28px;
+    width: min(300px, 42vw);
+    height: 58px;
+    background-image: url('../assets/logos/Logo-Red_Hat-Open_Innovation_Labs-A-Standard-RGB.svg');
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: right center;
+    pointer-events: none;
+    z-index: 5;
+}
+
+/* ── SHARED CHROME (all slides) ────────────────────────── */
+/* Two small vertical red ticks — OOXML CUSTOM_4_* cxnSp at x≈3.67% */
+.rh-ticks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 6;
+}
+.rh-ticks::before,
+.rh-ticks::after {
+    content: '';
+    position: absolute;
+    left: 3.67%;
+    width: 2px;
+    background: var(--rh-red);
+}
+.rh-ticks::before {
+    top: 0;
+    height: 12.93%; /* ~0.97" on 7.5" slide */
+}
+.rh-ticks::after {
+    bottom: 0;
+    height: 6.66%; /* ~0.50" on 7.5" slide */
+}
+
+.confidential {
+    position: absolute;
+    top: 22px;
+    right: 28px;
+    font-size: 0.7em;
+    color: var(--rh-gray-dark);
+    z-index: 4;
+    max-width: 240px;
+    text-align: right;
+    line-height: 1.3;
+}
+.confidential strong { font-weight: 500; }
+
+.slide-footer {
+    position: absolute;
+    right: 28px;
+    bottom: 22px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    z-index: 4;
+}
+.slide-footer .version {
+    font-size: 0.7em;
+    color: var(--rh-gray-caption);
+}
+.slide-footer .rh-logo {
+    height: 22px;
+    width: auto;
+    display: block;
+}
+.slide-footer .rh-logo-img {
+    height: 22px;
+    width: auto;
+    display: block;
+}
+
+/* Content slides need room for footer + left ticks */
+.slide:not(.title-slide) {
+    padding: 56px 72px 72px 80px;
+}
+
+.slide-title {
+    font-family: 'Red Hat Display', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 1.85em;
+    font-weight: 500;
+    color: var(--rh-black);
+    line-height: 1.15;
+    margin: 0 0 28px 0;
+    max-width: 100%;
+}
+
+.slide-title.is-centered {
+    text-align: center;
+    width: 100%;
+    margin-bottom: 36px;
+}
+
+.title-accent {
+    width: 36px;
+    height: 3px;
+    background: var(--rh-red);
+    margin: -16px 0 28px 0;
+    flex-shrink: 0;
+}
+
+.title-accent.is-centered {
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.slide-sub {
+    font-family: 'Red Hat Text', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 1.05em;
+    font-weight: 400;
+    color: var(--rh-gray-dark);
+    margin: -12px 0 24px 0;
+    line-height: 1.4;
+}
+
+.slide-caption {
+    margin-top: auto;
+    padding-top: 16px;
+    font-size: 0.75em;
+    color: var(--rh-gray-caption);
+    line-height: 1.35;
+}
+
+.slide-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    width: 100%;
+}
+
+/* Legacy alias */
+.slide-top { display: none; }
+
+/* ── TITLE SLIDE (CUSTOM_3_2 — dark left rail) ──────────── */
+.title-slide {
+    padding: 0 !important;
+    border: none !important;
+    flex-direction: row !important;
+    justify-content: stretch !important;
+    align-items: stretch !important;
+    background: var(--rh-white) !important;
+    color: var(--rh-black);
+}
+
+.title-slide.active { display: flex !important; }
+.title-slide::after { display: none !important; }
+
+/* Hide standard ticks on opening rail title — rail replaces them.
+   Ask/thank-you keep ticks (TITLE_1 chrome). */
+.title-slide:not(.is-ask):not(.is-thankyou) > .rh-ticks { display: none; }
+
+/* TITLE_1 ticks are darker red so they read on the red field */
+.title-slide.is-ask > .rh-ticks::before,
+.title-slide.is-thankyou > .rh-ticks::before {
+    background: #800000;
+    height: 33.29%; /* ~2.5" from layout XML */
+}
+.title-slide.is-ask > .rh-ticks::after,
+.title-slide.is-thankyou > .rh-ticks::after {
+    background: #800000;
+}
+
+.title-rail {
+    flex: 0 0 7.23%;
+    align-self: stretch;
+    background: #292929;
+    position: relative;
+}
+.title-rail-accent {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-50%);
+    width: 2px;
+    height: 6.66%;
+    background: var(--rh-red);
+}
+
+.title-copy {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 80px 10% 80px 12%;
+    position: relative;
+}
+
+.title-copy .main-title {
+    font-family: 'Red Hat Display', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 3em !important;
+    font-weight: 500 !important;
+    line-height: 1.1 !important;
+    margin: 0 0 18px 0 !important;
+    color: var(--rh-red) !important;
+    text-align: left;
+}
+
+.title-copy .subtitle {
+    font-family: 'Red Hat Display', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 1.15em !important;
+    font-weight: 400 !important;
+    color: var(--rh-black) !important;
+    margin: 0 !important;
+    text-align: left;
+    line-height: 1.35;
+    max-width: 16em;
+}
+
+.title-copy .event-info {
+    font-size: 0.95em;
+    color: var(--rh-gray-dark);
+    margin-top: 12px;
+}
+
+.title-copy .presenters {
+    display: flex;
+    gap: 40px;
+    margin-top: 48px;
+}
+
+.title-copy .presenter-name {
+    font-size: 1em;
+    font-weight: 500;
+    margin-bottom: 2px;
+}
+
+.title-copy .presenter-title {
+    font-size: 0.85em;
+    color: var(--rh-gray-dark);
+}
+
+/* Legacy split visual (optional) */
+.title-visual { display: none; }
+
+/* Full-bleed red title (optional) */
+.title-slide.is-fullbleed {
+    flex-direction: column !important;
+    background: linear-gradient(135deg, #EE0000 0%, #CC0000 100%) !important;
+    color: white !important;
+    padding: 60px !important;
+    justify-content: space-between !important;
+}
+.title-slide.is-fullbleed .title-rail { display: none; }
+.title-slide.is-fullbleed .title-copy {
+    flex: 1;
+    padding: 0;
+    justify-content: center;
+    align-items: center;
+}
+.title-slide.is-fullbleed .main-title,
+.title-slide.is-fullbleed .subtitle,
+.title-slide.is-fullbleed .event-info,
+.title-slide.is-fullbleed .presenter-name,
+.title-slide.is-fullbleed .presenter-title { color: white !important; text-align: center; }
+.title-slide.is-fullbleed .confidential { color: rgba(255,255,255,0.7); }
+.title-slide.is-fullbleed .slide-footer { display: none; }
+.title-slide.is-fullbleed .presenters {
+    width: 100%;
+    justify-content: space-between;
+    margin-top: auto;
+}
+
+/* Ask / thank-you — TITLE_1: red band (~85.7%) + white footer (~14.3%) */
+.title-slide.is-ask,
+.title-slide.is-thankyou {
+    flex-direction: column !important;
+    justify-content: stretch !important;
+    align-items: stretch !important;
+    background: #EE0000 !important;
+    padding: 0 !important;
+}
+.title-slide.is-ask .title-rail,
+.title-slide.is-thankyou .title-rail,
+.title-slide.is-ask .title-copy,
+.title-slide.is-thankyou .title-copy,
+.title-slide.is-ask > .slide-footer,
+.title-slide.is-thankyou > .slide-footer {
+    display: none !important;
+}
+
+.ask-band {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 48px;
+    padding: 64px 7% 48px 12%;
+    min-height: 0;
+    background: #EE0000;
+}
+
+.ask-main {
+    flex: 1 1 auto;
+    max-width: 36em;
+    min-width: 0;
+}
+
+.ask-main .main-title {
+    font-family: 'Red Hat Display', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 3.4em !important;
+    font-weight: 500 !important;
+    line-height: 1.1 !important;
+    margin: 0 0 20px 0 !important;
+    color: #ffffff !important;
+    text-align: left;
+}
+
+.title-slide.is-thankyou .ask-main .main-title {
+    font-size: 4.5em !important;
+}
+
+.ask-main .ask-body,
+.ask-main .subtitle {
+    font-family: 'Red Hat Display', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 1.05em;
+    font-weight: 400;
+    line-height: 1.5;
+    color: rgba(255, 255, 255, 0.95);
+    margin: 0;
+    max-width: 28em;
+}
+
+.ask-social {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    min-width: 240px;
+    padding-top: 8px;
+}
+
+.ask-social .social-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: #ffffff;
+    font-family: 'Red Hat Text', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 0.85em;
+    line-height: 1.2;
+    text-decoration: none;
+}
+
+.ask-social .social-row img {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    display: block;
+    object-fit: contain;
+    /* Icons are red-on-dark in source PNGs — invert to white-on-red */
+    filter: brightness(0) invert(1);
+}
+
+.ask-social .social-row span {
+    color: #ffffff;
+}
+
+.ask-footer {
+    flex: 0 0 14.3%;
+    min-height: 96px;
+    background: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 4% 0 4%;
+    position: relative;
+    z-index: 2;
+}
+
+.ask-footer .rh-logo {
+    height: 28px;
+    width: auto;
+    display: block;
+}
+
+.ask-footer .version {
+    position: absolute;
+    left: 8%;
+    font-size: 0.7em;
+    color: var(--rh-gray-caption);
+}
+
+.title-slide.is-ask .confidential,
+.title-slide.is-thankyou .confidential {
+    color: rgba(21, 21, 21, 0.55);
+    z-index: 8;
+}
+
+/* ── CONTENT LIST / AGENDA ─────────────────────────────── */
+.content-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    max-width: 720px;
+    width: 100%;
+}
+
+.content-list li {
+    font-family: 'Red Hat Display', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 1.05em;
+    line-height: 1.4;
+    padding: 10px 0;
+    color: var(--rh-black);
+    margin: 0;
+}
+
+.content-list.is-ruled li {
+    border-bottom: 1px solid var(--rh-gray-mid);
+}
+.content-list.is-ruled li:last-child { border-bottom: none; }
+
+/* Default agenda / body list: red disc bullets (CUSTOM_4_17) */
+.content-list.is-bullets {
+    list-style: none;
+}
+.content-list.is-bullets li {
+    position: relative;
+    padding: 12px 0 12px 1.4em;
+}
+.content-list.is-bullets li::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 1.05em;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--rh-red);
+}
+
+.content-list.is-loose li {
+    padding-top: 14px;
+    padding-bottom: 14px;
+    font-size: 1.1em;
+}
+
+/* Agenda: centered bullets + icon pinned right-middle (CUSTOM_4_17) */
+.agenda-layout {
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    padding: 0 12% 0 8%;
+}
+.agenda-layout .content-list {
+    flex: 0 1 60%;
+    max-width: 640px;
+    width: 100%;
+    margin: 0;
+}
+.agenda-layout .slide-icon {
+    position: absolute;
+    right: 3.5%;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 105px;
+    height: 105px;
+    color: var(--rh-red);
+    pointer-events: none;
+}
+.agenda-layout .slide-icon img,
+.agenda-layout .slide-icon svg {
+    display: block;
+    width: 105px;
+    height: 105px;
+    object-fit: contain;
+    fill: currentColor;
+}
+
+/* ── TWO COLUMN ────────────────────────────────────────── */
+.two-col {
+    display: flex;
+    gap: 40px;
+    margin-top: 8px;
+    width: 100%;
+    flex: 1;
+}
+
+.two-col .col { flex: 1; min-width: 0; }
+
+.two-col .col-title {
+    font-family: 'Red Hat Display', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 1.1em;
+    font-weight: 500;
+    color: var(--rh-red);
+    margin-bottom: 14px;
+}
+
+.two-col .col ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.two-col .col li {
+    font-size: 0.95em;
+    line-height: 1.4;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--rh-gray-light);
+    margin: 0;
+    color: var(--rh-black);
+}
+
+/* ── METRIC STRIP (default KPIs) ───────────────────────── */
+.metric-strip {
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    width: 100%;
+    margin-top: 24px;
+    flex: 1;
+    max-height: 320px;
+}
+
+.metric-item {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 12px 20px;
+    position: relative;
+}
+
+.metric-item + .metric-item::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 12%;
+    bottom: 12%;
+    width: 1px;
+    background: var(--rh-gray-mid);
+}
+
+.metric-item .value {
+    font-family: 'Red Hat Display', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 3.4em;
+    font-weight: 500;
+    color: var(--rh-red);
+    line-height: 1;
+    margin-bottom: 16px;
+}
+
+.metric-item .label {
+    font-size: 0.9em;
+    line-height: 1.35;
+    color: var(--rh-black);
+    max-width: 16em;
+}
+
+/* Legacy metric cards — keep for older decks */
+.metric-grid {
+    display: flex;
+    gap: 15px;
+    margin: 10px 0;
+    justify-content: center;
+    width: 100%;
+}
+.metric-card {
+    background-color: var(--rh-gray-light);
+    padding: 15px;
+    border-left: 5px solid var(--rh-red);
+    border-radius: 4px;
+    flex: 1;
+    text-align: center;
+    min-height: 60px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+.metric-card .value {
+    font-size: 2.2em;
+    font-weight: 500;
+    color: var(--rh-red);
+    line-height: 1;
+    margin-bottom: 5px;
+}
+.metric-card .label {
+    font-size: 0.75em;
+    font-weight: 500;
+    line-height: 1.2;
+}
+
+/* ── PILLAR / FEATURE CARDS ────────────────────────────── */
+/* Content-sized cards, vertically centered in slide-content (not stretched). */
+.pillar-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 18px;
+    width: 100%;
+    flex: 0 0 auto;
+    margin-block: auto;
+    align-items: start;
+}
+
+.pillar-card {
+    background: var(--rh-gray-light);
+    border-top: 3px solid var(--rh-red);
+    padding: 22px 16px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    height: auto;
+    min-height: 0;
+}
+
+.pillar-card .pillar-icon {
+    width: 40px;
+    height: 40px;
+    color: var(--rh-red);
+    margin-bottom: 16px;
+    flex-shrink: 0;
+}
+.pillar-card .pillar-icon svg,
+.pillar-card .pillar-icon img {
+    display: block;
+    width: 40px;
+    height: 40px;
+    object-fit: contain;
+}
+
+.pillar-card .pillar-title {
+    font-family: 'Red Hat Display', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 1.05em;
+    font-weight: 500;
+    color: var(--rh-red);
+    margin-bottom: 10px;
+}
+
+.pillar-card .pillar-desc {
+    font-size: 0.85em;
+    line-height: 1.4;
+    color: var(--rh-gray-dark);
+}
+
+/* Alias: stop-card maps to pillar look for numbered steps */
+.stops-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 18px;
+    margin: 8px 0;
+    width: 100%;
+}
+.stop-card {
+    background: var(--rh-gray-light);
+    border-top: 3px solid var(--rh-red);
+    padding: 22px 16px;
+    text-align: center;
+}
+.stop-card .stop-number { font-size: 1.8em; font-weight: 500; color: var(--rh-red); margin-bottom: 8px; }
+.stop-card .stop-title  { font-size: 0.95em; font-weight: 500; margin-bottom: 8px; color: var(--rh-black); }
+.stop-card .stop-desc   { font-size: 0.8em; color: var(--rh-gray-dark); line-height: 1.35; }
+
+/* ── QUOTE FEATURE ─────────────────────────────────────── */
+.quote-feature {
+    display: flex;
+    gap: 40px;
+    flex: 1;
+    align-items: stretch;
+    margin-top: 8px;
+    width: 100%;
+    min-height: 0;
+}
+
+.quote-feature .quote-visual {
+    flex: 0 0 38%;
+    background:
+        linear-gradient(160deg, rgba(21,21,21,0.2) 0%, rgba(95,0,0,0.5) 100%),
+        linear-gradient(135deg, #151515 0%, #5F0000 100%);
+    min-height: 320px;
+    position: relative;
+}
+
+.quote-feature .quote-visual.has-image {
+    background-size: cover;
+    background-position: center;
+}
+
+.quote-feature .quote-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 8px 0;
+}
+
+.quote-feature .quote-text {
+    font-family: 'Red Hat Display', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 1.25em;
+    font-weight: 400;
+    line-height: 1.45;
+    color: var(--rh-black);
+    margin: 0 0 28px 0;
+}
+
+.quote-feature .quote-attr {
+    font-size: 0.9em;
+    color: var(--rh-gray-dark);
+    font-weight: 500;
+}
+
+/* Legacy quote grid */
+.quote-grid {
+    columns: 2 250px;
+    column-gap: 30px;
+    margin-top: 10px;
+    text-align: left;
+}
+.quote {
+    background-color: var(--rh-gray-light);
+    border-left: 3px solid var(--rh-red);
+    padding: 12px 15px;
+    margin-bottom: 12px;
+    font-style: italic;
+    font-size: 0.95em;
+    break-inside: avoid-column;
+    line-height: 1.3;
+    border-radius: 0 6px 6px 0;
+}
+
+/* ── BAR CHART ─────────────────────────────────────────── */
+.bar-chart {
+    list-style: none;
+    padding: 0;
+    margin: 10px 0;
+    width: 100%;
+}
+.bar-chart .bar-item {
+    display: flex;
+    align-items: center;
+    margin-bottom: 10px;
+}
+.bar-chart .bar-label {
+    width: 30%;
+    font-weight: 500;
+    padding-right: 20px;
+    flex-shrink: 0;
+    text-align: right;
+    font-size: 0.95em;
+}
+.bar-chart .bar-wrapper {
+    width: 70%;
+    background-color: var(--rh-gray-mid);
+    height: 28px;
+}
+.bar-chart .bar {
+    background-color: var(--rh-red);
+    height: 100%;
+    line-height: 28px;
+    color: white;
+    text-align: right;
+    font-weight: 500;
+    font-size: 0.9em;
+    padding-right: 12px;
+    white-space: nowrap;
+    box-sizing: border-box;
+}
+.bar-chart .bar.secondary { background-color: var(--rh-gray-dark); }
+.bar-chart .bar.tertiary  { background-color: #8a8a8a; }
+.bar-chart .bar.green     { background-color: var(--rh-success); }
+
+/* ── CHALLENGE / REC / TECH ────────────────────────────── */
+.challenge-list {
+    list-style: none;
+    padding: 0;
+    margin: 8px 0;
+}
+.challenge-list li {
+    background: var(--rh-gray-light);
+    border-left: 3px solid var(--rh-red);
+    padding: 14px 18px;
+    margin-bottom: 10px;
+    font-size: 0.95em;
+    line-height: 1.45;
+}
+.challenge-list li strong { color: var(--rh-red); font-weight: 500; }
+
+.rec-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+    margin-top: 8px;
+}
+.rec-card {
+    background: var(--rh-gray-light);
+    border-left: 3px solid var(--rh-red);
+    padding: 16px 18px;
+}
+.rec-card .rec-title  { font-weight: 500; font-size: 0.95em; color: var(--rh-red); margin-bottom: 6px; }
+.rec-card .rec-detail { font-size: 0.85em; color: var(--rh-gray-dark); line-height: 1.4; }
+.rec-card .rec-action { font-size: 0.8em; font-weight: 500; color: var(--rh-black); margin-top: 8px; }
+
+.tech-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    margin-top: 8px;
+}
+.tech-tile {
+    background: var(--rh-gray-light);
+    padding: 18px 16px;
+    border-top: 3px solid var(--rh-red);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.tech-tile .tech-layer  { font-size: 0.7em; text-transform: uppercase; letter-spacing: 0.08em; color: var(--rh-gray-dark); font-weight: 500; }
+.tech-tile .tech-name   { font-size: 1.05em; font-weight: 500; color: var(--rh-red); line-height: 1.2; }
+.tech-tile .tech-detail { font-size: 0.8em; color: var(--rh-gray-dark); line-height: 1.35; }
+.tech-tile .tech-icon { color: var(--rh-red); width: 40px; height: 40px; margin-bottom: 4px; }
+.tech-tile .tech-icon svg { display: block; width: 40px; height: 40px; }
+
+/* ── DATA TABLE ────────────────────────────────────────── */
+.table-container { margin-top: 8px; width: 100%; overflow: visible; }
+.leads-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9em;
+    table-layout: fixed;
+}
+.leads-table th,
+.leads-table td {
+    padding: 12px 14px;
+    text-align: left;
+    border-bottom: 1px solid var(--rh-gray-mid);
+    word-wrap: break-word;
+    vertical-align: top;
+}
+.leads-table th {
+    background-color: var(--rh-gray-light);
+    font-weight: 500;
+    font-family: 'Red Hat Display', 'Helvetica Neue', Arial, sans-serif;
+    border-bottom: 2px solid var(--rh-red);
+}
+.leads-table tr:last-child td { border-bottom: none; }
+
+/* ── DARK PANEL ────────────────────────────────────────── */
+.dark-panel {
+    background: #1a1a1a;
+    border-top: 3px solid var(--rh-red);
+    color: white;
+    padding: 20px;
+}
+
+/* ── NAV / PROGRESS ────────────────────────────────────── */
+.navigation {
+    position: fixed;
+    bottom: 30px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    background: #141917;
+    padding: 12px 25px;
+    border-radius: 50px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+    z-index: 1000;
+}
+.nav-btn {
+    background: var(--rh-red);
+    color: white;
+    border: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 1.2rem;
+    transition: all 0.3s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.nav-btn:hover:not(:disabled) { background: var(--rh-red-dark); transform: scale(1.1); }
+.nav-btn:disabled { background: #6a6e73; cursor: not-allowed; opacity: 0.5; }
+.slide-counter { color: white; font-weight: 500; font-size: 0.95rem; padding: 0 10px; }
+
+.progress-bar {
+    position: fixed;
+    top: 0; left: 0;
+    height: 4px;
+    background: var(--rh-red);
+    transition: width 0.3s ease;
+    z-index: 1001;
+}
+
+/* ── RESPONSIVE ────────────────────────────────────────── */
+/* Keep slide stage dimensions — only reflow grids. Stack title split below 700px. */
+@media (max-width: 1024px) {
+    .slide { padding: 40px 48px 48px; }
+    .metric-strip { gap: 0; }
+    .pillar-grid, .stops-grid { grid-template-columns: repeat(2, 1fr); }
+    .tech-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 700px) {
+    .slide {
+        width: 100%;
+        height: auto;
+        min-height: 100vh;
+        max-height: none;
+        padding: 24px 24px 64px 36px;
+        font-size: 14px;
+    }
+    .title-slide:not(.is-ask):not(.is-thankyou) {
+        flex-direction: row !important;
+        min-height: 100vh;
+    }
+    .title-rail { flex: 0 0 28px; }
+    .title-copy {
+        flex: 1;
+        padding: 48px 24px 72px 28px;
+    }
+    .ask-band {
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 48px 8% 32px;
+        gap: 32px;
+    }
+    .ask-footer { min-height: 72px; flex-basis: auto; }
+    .agenda-layout {
+        flex-direction: column;
+        padding: 0 6%;
+        gap: 28px;
+    }
+    .agenda-layout .slide-icon {
+        position: static;
+        transform: none;
+        width: 96px;
+        height: 96px;
+        margin: 0 auto;
+    }
+    .agenda-layout .slide-icon img,
+    .agenda-layout .slide-icon svg { width: 96px; height: 96px; }
+    .metric-strip { flex-direction: column; max-height: none; }
+    .metric-item + .metric-item::before {
+        left: 10%; right: 10%; top: 0; bottom: auto; width: auto; height: 1px;
+    }
+    .pillar-grid, .stops-grid, .tech-grid, .rec-grid { grid-template-columns: 1fr; }
+    .two-col, .quote-feature { flex-direction: column; gap: 20px; }
+    .quote-feature .quote-visual { flex: 0 0 160px; min-height: 160px; }
+}
+
+/* ── PRINT ─────────────────────────────────────────────── */
+@media print {
+    @page { margin: 0; size: A4 landscape; }
+    body { margin: 0; padding: 0; background: white; overflow: visible !important; }
+    .navigation, .progress-bar { display: none !important; }
+    .slide {
+        display: flex !important;
+        page-break-after: always;
+        break-after: page;
+        width: 100vw; height: 100vh;
+        max-width: 100vw; max-height: 100vh;
+        margin: 0; padding: 40px 56px 48px !important;
+        box-shadow: none; background: white;
+    }
+    .slide:last-child { page-break-after: avoid; break-after: avoid; }
+    .title-slide {
+        padding: 0 !important;
+        display: flex !important;
+        flex-direction: row !important;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+    .title-slide.is-fullbleed,
+    .title-slide.is-ask,
+    .title-slide.is-thankyou {
+        flex-direction: column !important;
+        background: #EE0000 !important;
+        padding: 0 !important;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+    .ask-band {
+        background: #EE0000 !important;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+    .ask-footer {
+        background: #ffffff !important;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+    .ask-main .main-title,
+    .ask-main .ask-body,
+    .ask-main .subtitle,
+    .ask-social .social-row,
+    .ask-social .social-row span {
+        color: #ffffff !important;
+    }
+    .title-slide.is-ask > .rh-ticks::before,
+    .title-slide.is-ask > .rh-ticks::after,
+    .title-slide.is-thankyou > .rh-ticks::before,
+    .title-slide.is-thankyou > .rh-ticks::after {
+        background: #800000 !important;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+    .title-rail, .title-rail-accent, .rh-ticks::before, .rh-ticks::after,
+    .content-list.is-bullets li::before, .quote-feature .quote-visual {
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+    .title-rail { background: #292929 !important; }
+    .title-rail-accent, .rh-ticks::before, .rh-ticks::after,
+    .content-list.is-bullets li::before { background: #EE0000 !important; }
+    .title-slide:not(.is-ask):not(.is-thankyou):not(.is-fullbleed) .title-copy .main-title {
+        color: #EE0000 !important;
+    }
+    .title-accent { background: #EE0000 !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .metric-item .value { color: #EE0000 !important; }
+    .metric-item + .metric-item::before { background: #e0e0e0 !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .pillar-card, .stop-card, .tech-tile {
+        background: #f5f5f5 !important;
+        border-top: 3px solid #EE0000 !important;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+    .pillar-card .pillar-title, .tech-tile .tech-name { color: #EE0000 !important; }
+    .bar-chart .bar { background-color: #EE0000 !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; color: white !important; }
+    .bar-chart .bar.secondary { background-color: #595959 !important; }
+    .challenge-list li, .rec-card, .quote {
+        background: #f5f5f5 !important;
+        border-left-color: #EE0000 !important;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+    .leads-table th {
+        background: #f5f5f5 !important;
+        border-bottom: 2px solid #EE0000 !important;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+    .metric-card {
+        border-left: 5px solid #EE0000 !important;
+        background-color: #f5f5f5 !important;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+    .metric-card .value { color: #EE0000 !important; }
+    .pillar-grid, .stops-grid { grid-template-columns: repeat(4, 1fr) !important; }
+    .metric-strip { flex-direction: row !important; }
+    .rec-grid { grid-template-columns: repeat(2, 1fr) !important; }
+    .with-oil-footer .slide:not(.title-slide)::after {
+        bottom: 16px; right: 20px;
+        width: 260px; height: 50px;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+    .dark-panel {
+        background: #f5f5f5 !important;
+        color: #333333 !important;
+        border-top: none !important;
+        border-left: 3px solid #EE0000 !important;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+    .dark-panel * { color: #333333 !important; }
+}
+
+
+/* ── DECK ADDITIONS (Lightwell + AAP demo) ─────────────── */
+.ic { width: 40px; height: 40px; fill: currentColor; display: block; }
+.slide-content .lede { font-size: 1.15em; line-height: 1.5; color: var(--rh-black); max-width: 40em; margin: 0 0 18px; }
+.eyebrow { font-family: 'Red Hat Display', sans-serif; font-size: 0.78em; letter-spacing: 0.08em; text-transform: uppercase;
+           color: var(--rh-red); font-weight: 500; margin: 0 0 10px; }
+.slide-title + .eyebrow { margin-top: -18px; }
+.tag { display: inline-block; font-family: 'Red Hat Mono', monospace; font-size: 0.85em; background: #f2f2f2;
+       padding: 1px 6px; border-radius: 3px; color: #151515; }
+
+/* Section label chip in top-left of content slides */
+.section-chip { position: absolute; top: 24px; left: 80px; font-size: 0.72em; letter-spacing: 0.08em; text-transform: uppercase;
+                color: var(--rh-gray-dark); font-weight: 500; }
+.section-chip b { color: var(--rh-red); font-weight: 500; }
+
+.slide-content.is-vcenter { justify-content: center; }
+.title-copy .subtitle { max-width: 30em !important; }
+/* Lightwell intro */
+.lw-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 56px; flex: 1; align-items: center; }
+.lw-points { list-style: none; padding: 0; margin: 0; }
+.lw-points li { display: flex; gap: 16px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid #e0e0e0; margin: 0; }
+.lw-points li:last-child { border-bottom: none; }
+.lw-points .ic { width: 34px; height: 34px; color: var(--rh-red); flex-shrink: 0; margin-top: 2px; }
+.lw-points strong { display: block; font-family: 'Red Hat Display', sans-serif; font-size: 1.05em; margin-bottom: 2px; }
+.lw-points span { color: var(--rh-gray-dark); font-size: 0.92em; line-height: 1.4; }
+.metric-strip.is-vertical { flex-direction: column; max-height: none; margin: 0; gap: 0; }
+.metric-strip.is-vertical .metric-item { align-items: flex-start; text-align: left; padding: 18px 0 18px 28px; border-left: 3px solid var(--rh-red); }
+.metric-strip.is-vertical .metric-item + .metric-item { margin-top: 14px; }
+.metric-strip.is-vertical .metric-item + .metric-item::before { display: none; }
+.metric-strip.is-vertical .value { font-size: 2.8em; margin-bottom: 8px; }
+
+/* Before / after */
+.ba { display: grid; grid-template-columns: 1fr 64px 1fr; gap: 0; align-items: stretch; margin-top: 4px; }
+.ba .col { padding: 26px 28px; }
+.ba .col.is-before { background: #f5f5f5; }
+.ba .col.is-after { background: #fff; border: 2px solid var(--rh-red); }
+.ba .col-title { font-family: 'Red Hat Display', sans-serif; font-size: 1.15em; font-weight: 500; margin-bottom: 14px; }
+.ba .is-before .col-title { color: var(--rh-gray-dark); }
+.ba .is-after .col-title { color: var(--rh-red); }
+.ba ul { margin: 0; padding: 0 0 0 1.1em; }
+.ba li { margin: 0 0 10px; font-size: 0.98em; }
+.ba .arrow { display: flex; align-items: center; justify-content: center; color: var(--rh-red); font-size: 2.2em; }
+.bridge { margin-top: 22px; padding: 14px 20px; background: #151515; color: #fff; font-family: 'Red Hat Display', sans-serif;
+          font-size: 1.1em; display: flex; gap: 14px; align-items: center; }
+.bridge b { color: #ff7a7a; font-weight: 500; }
+.bridge .ic { width: 30px; height: 30px; color: #fff; flex-shrink: 0; }
+
+/* Gap slide */
+.gap-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 40px; flex: 1; align-items: center; }
+.gap-grid .challenge-list li { margin-bottom: 12px; }
+.dark-panel.is-callout { padding: 34px 32px; align-self: center; }
+.dark-panel.is-callout .big { font-family: 'Red Hat Display', sans-serif; font-size: 1.6em; line-height: 1.3; color: #fff; margin: 0 0 16px; }
+.dark-panel.is-callout .big b { color: #ff7a7a; font-weight: 500; }
+.dark-panel.is-callout p { color: #c7c7c7; margin: 0; font-size: 0.95em; }
+
+/* AAP pillars */
+.aap-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.aap-head .slide-title { margin-bottom: 28px; }
+.aap-logo { height: 46px; width: auto; display: block; margin-bottom: 26px; }
+.pillar-card .pillar-icon .ic { width: 40px; height: 40px; }
+.pillar-card { padding: 30px 22px 24px; }
+.pillar-card .pillar-desc { color: #4d4d4d; font-size: 0.95em; }
+.pillar-card .pillar-title { font-size: 1.2em; }
+.pillar-card .pillar-proof { margin-top: 12px; font-size: 0.78em; color: var(--rh-black); font-weight: 500; border-top: 1px solid #e0e0e0; padding-top: 10px; width: 100%; }
+
+/* Architecture */
+.arch { display: grid; grid-template-columns: 1fr 64px 1.05fr 64px 1.9fr 64px 1fr; align-items: stretch; margin-top: 6px; }
+.arch .lane { min-height: 210px; }
+.arch .lane { background: #f5f5f5; border-top: 3px solid #707070; padding: 18px 16px; display: flex; flex-direction: column; gap: 10px; }
+.arch .lane.is-ao { background: #fff; border: 2px solid var(--rh-red); border-top-width: 3px; }
+.arch .lane h4 { font-size: 0.98em; display: flex; align-items: center; gap: 10px; }
+.arch .lane h4 .ic { width: 28px; height: 28px; color: var(--rh-red); }
+.arch .lane .aap-tech-icon { width: 30px; height: 30px; }
+.arch .lane p { font-size: 0.82em; color: #4d4d4d; margin: 0; line-height: 1.4; }
+.arch .chip { display: inline-block; font-size: 0.74em; padding: 3px 8px; border: 1px solid #c7c7c7; border-radius: 12px; margin: 0 4px 4px 0; background: #fff; }
+.arch .lane.is-ao .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 2px; }
+.arch .lane.is-ao .chips div { font-size: 0.8em; background: #f5f5f5; padding: 8px 10px; border-left: 3px solid var(--rh-red); }
+.arch .lane.is-ao .chips div b { display: block; font-weight: 500; }
+.arch .link { display: flex; align-items: center; justify-content: center; flex-direction: column; color: #4d4d4d; font-size: 0.68em; text-align: center; }
+.arch .link .line { width: 100%; height: 2px; background: #4d4d4d; position: relative; margin: 6px 0; }
+.arch .link .line::after { content: ''; position: absolute; right: -2px; top: -5px; border-left: 8px solid #4d4d4d; border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+.arch-itsm { margin-top: 14px; display: flex; align-items: center; gap: 14px; background: #f5f5f5; padding: 12px 18px; font-size: 0.9em; border-left: 3px solid #707070; }
+.arch-itsm .ic { width: 28px; height: 28px; color: #4d4d4d; flex-shrink: 0; }
+.quote-line { margin-top: 26px; font-family: 'Red Hat Display', sans-serif; font-size: 1.05em; color: #151515; }
+.quote-line::before { content: ''; display: inline-block; width: 28px; height: 3px; background: var(--rh-red); vertical-align: middle; margin-right: 12px; }
+
+/* Tell / show / tell stepper */
+.tst { position: absolute; top: 22px; right: 28px; display: flex; gap: 6px; z-index: 5; }
+.tst span { font-size: 0.7em; letter-spacing: 0.06em; text-transform: uppercase; padding: 4px 10px; border-radius: 12px;
+            border: 1px solid #c7c7c7; color: #707070; font-weight: 500; }
+.tst span.on { background: var(--rh-red); border-color: var(--rh-red); color: #fff; }
+.is-dark .tst span { border-color: #4d4d4d; color: #a3a3a3; }
+.is-dark .tst span.on { color: #fff; border-color: var(--rh-red); }
+
+/* Workflow animation */
+.wf-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.wf-scenario { display: flex; align-items: center; gap: 18px; font-size: 0.92em; color: #4d4d4d; margin: -14px 0 8px; flex-wrap: wrap; }
+.wf-scenario .tag { font-size: 0.9em; }
+.wf-replay { margin-left: auto; font: 500 0.82em 'Red Hat Text', sans-serif; color: #0066cc; background: none; border: 1px solid #0066cc;
+             border-radius: 16px; padding: 5px 14px; cursor: pointer; }
+.wf-replay:hover { background: #0066cc; color: #fff; }
+#wfHost { flex: 1; min-height: 0; display: flex; }
+.wf { width: 100%; height: 100%; min-height: 0; display: block; }
+.wf text { font-family: 'Red Hat Text', sans-serif; }
+.wf .wf-zone { fill: none; stroke: #c7c7c7; stroke-width: 1.2; stroke-dasharray: 5 5; }
+.wf .wf-zone-lbl { font-size: 12px; fill: #707070; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; }
+.wf-node .box { fill: #fff; stroke: #151515; stroke-width: 1.2; }
+.wf-node .bar { fill: #ee0000; }
+.wf-node .nico { fill: #ee0000; }
+.wf-node .t { font-family: 'Red Hat Display', sans-serif; font-size: 14.5px; font-weight: 500; fill: #151515; }
+.wf-node .s { font-size: 11.5px; fill: #4d4d4d; }
+.wf-node.is-ext .box { fill: #f2f2f2; stroke: #707070; stroke-dasharray: 4 3; }
+.wf-node.is-ext .nico { fill: #4d4d4d; }
+.wf-node.is-fail .box { fill: #fff; stroke: #f0561d; stroke-width: 1.4; stroke-dasharray: 5 3; }
+.wf-node.is-fail .nico { fill: #4d4d4d; }
+.wf-dia .box { fill: #fff; stroke: #151515; stroke-width: 1.2; }
+.wf-dia .dt { font-size: 12.5px; font-weight: 500; fill: #151515; }
+.wf .ring { fill: none; stroke: #ee0000; stroke-width: 3; opacity: 0; }
+.wf .wf-base { fill: none; stroke: #e0e0e0; stroke-width: 2; }
+.wf .wf-conn { fill: none; stroke: #4d4d4d; stroke-width: 2; stroke-dasharray: 1; }
+.wf .wf-conn.is-fail { stroke: #f0561d; stroke-dasharray: 1; }
+.wf .wf-lbl { font-size: 12px; font-weight: 500; fill: #3d7317; }
+.wf .wf-lbl.is-fail { fill: #b1380b; }
+.wf-end .box { stroke-width: 1.5; }
+.wf-end.is-ok .box { fill: #3d7317; stroke: #3d7317; }
+.wf-end.is-ok .et { fill: #fff; }
+.wf-end.is-warn .box { fill: #fff; stroke: #f0561d; }
+.wf-end.is-warn .et { fill: #151515; }
+.wf-end .et { font-family: 'Red Hat Display', sans-serif; font-size: 13.5px; font-weight: 500; }
+.wf .wf-panel { fill: #f5f5f5; stroke: #e0e0e0; }
+.wf .wf-ph { font-family: 'Red Hat Display', sans-serif; font-size: 15px; font-weight: 500; fill: #151515; }
+.wf .wf-ps { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; fill: #707070; font-weight: 500; }
+.wf .pill.is-open { fill: #fff; stroke: #707070; }
+.wf .pill.is-closed { fill: #3d7317; }
+.wf .pill-t { font-size: 11.5px; font-weight: 500; fill: #4d4d4d; }
+.wf .pill-t.is-closed { fill: #fff; }
+.wf-note circle { fill: #151515; }
+.wf-note .nn { font-size: 11px; font-weight: 500; fill: #fff; }
+.wf-note .nt { font-size: 12px; fill: #151515; }
+.wf-legend { display: flex; gap: 22px; font-size: 0.76em; color: #4d4d4d; margin-top: 6px; flex-wrap: wrap; }
+.wf-legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid #4d4d4d; vertical-align: middle; margin-right: 6px; }
+.wf-legend i.is-fail { border-top: 2px dashed #f0561d; }
+.wf-legend i.is-human { width: 12px; height: 12px; border: 1.5px solid #151515; border-top-width: 4px; border-top-color: #ee0000; }
+
+/* Animation: default (final) state is fully drawn; keyframes start from dim. */
+.slide.active .wf .a     { animation: wfOn .55s ease-out both; animation-delay: var(--d); }
+.slide.active .wf .a-off { animation: wfOff .3s ease-out both; animation-delay: var(--d); }
+.slide.active .wf .c     { animation: wfDraw .6s ease-in-out both; animation-delay: var(--d); }
+.slide.active .wf .a .ring { animation: wfRing 1.3s ease-out both; animation-delay: var(--d); }
+@keyframes wfOn   { from { opacity: .12; } to { opacity: 1; } }
+@keyframes wfOff  { from { opacity: 1; } to { opacity: 0; } }
+@keyframes wfDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes wfRing { 0% { opacity: 0; } 25% { opacity: .9; } 100% { opacity: 0; } }
+.wf .a-off { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .slide.active .wf .a, .slide.active .wf .c, .slide.active .wf .a-off, .slide.active .wf .a .ring { animation-duration: .01s; animation-delay: 0s; }
+}
+
+/* Dark "show" slide */
+.slide.is-dark { background: #151515; color: #fff; }
+.slide.is-dark .slide-title, .slide.is-dark h3, .slide.is-dark h4 { color: #fff; }
+.slide.is-dark .section-chip { color: #a3a3a3; }
+.slide-footer .rh-logo.is-reverse { height: 22px; }
+.show-grid { display: grid; grid-template-columns: 0.95fr 1.25fr 1fr; gap: 40px; flex: 1; align-items: start; }
+.show-hero { display: flex; flex-direction: column; gap: 18px; }
+.show-hero .play { width: 92px; height: 92px; border-radius: 50%; background: var(--rh-red); display: flex; align-items: center; justify-content: center; }
+.show-hero .play .ic { width: 46px; height: 46px; color: #fff; margin-left: 6px; }
+.show-hero h2 { font-size: 3em; color: #fff; line-height: 1.05; }
+.show-hero p { color: #c7c7c7; margin: 0; font-size: 1em; }
+.show-hero .tabs { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.show-hero .tabs span { font-size: 0.85em; border: 1px solid #4d4d4d; padding: 7px 12px; color: #e0e0e0; }
+.show-hero .tabs span b { color: #fff; font-weight: 500; }
+.show-col h3 { font-size: 0.8em; letter-spacing: .08em; text-transform: uppercase; color: #ff7a7a !important; margin-bottom: 14px; font-weight: 500; }
+.run { list-style: none; counter-reset: r; padding: 0; margin: 0; }
+.run li { counter-increment: r; position: relative; padding: 9px 0 9px 40px; border-bottom: 1px solid #333; font-size: 0.9em; color: #e0e0e0; margin: 0; line-height: 1.35; }
+.run li::before { content: counter(r); position: absolute; left: 0; top: 8px; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--rh-red);
+                  color: #fff; font-size: 0.82em; display: flex; align-items: center; justify-content: center; font-weight: 500; }
+.run li b { color: #fff; font-weight: 500; }
+.run li.opt::before { content: '+'; border-color: #f0561d; }
+.run .tag { background: #292929; color: #fff; }
+.chapters { list-style: none; padding: 0; margin: 0; }
+.chapters li { margin: 0; border-bottom: 1px solid #333; }
+.chapters a { display: flex; gap: 14px; padding: 7px 0; color: #e0e0e0; text-decoration: none; font-size: 0.86em; }
+.chapters a:hover { color: #fff; }
+.chapters a:hover .ts { background: var(--rh-red); }
+.chapters .ts { font-family: 'Red Hat Mono', monospace; font-size: 0.9em; background: #292929; color: #fff; padding: 1px 6px; border-radius: 3px; min-width: 46px; text-align: center; }
+.show-note { margin-top: 14px; font-size: 0.74em; color: #a3a3a3; line-height: 1.4; }
+
+/* Recap */
+.recap { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; align-items: stretch; }
+.recap-strip .metric-item { justify-content: flex-start; }
+.recap .stop-card { text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 22px 20px; }
+.recap .stop-card .ic { width: 36px; height: 36px; color: var(--rh-red); margin-bottom: 6px; }
+.recap .stop-card .stop-number { font-size: 0.75em; letter-spacing: .08em; text-transform: uppercase; color: #4d4d4d; margin: 0; }
+.recap .stop-card .stop-title { font-family: 'Red Hat Display', sans-serif; font-size: 1.12em; margin: 0 0 4px; }
+.recap .stop-card .stop-desc { font-size: 0.86em; color: #4d4d4d; line-height: 1.42; }
+.recap .stop-card .stop-desc b { color: #151515; font-weight: 500; }
+.recap-strip { margin-top: 22px; }
+.recap-strip .metric-item .value { font-size: 2.6em; margin-bottom: 8px; }
+.recap-strip.metric-strip { max-height: 140px; margin-top: 18px; }
+
+/* Why it matters */
+.why-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px 22px; }
+.why-card { display: flex; gap: 18px; padding: 20px 22px; background: #f5f5f5; border-left: 3px solid var(--rh-red); }
+.why-card .ic { width: 38px; height: 38px; color: var(--rh-red); flex-shrink: 0; }
+.why-card h4 { font-size: 1.05em; margin-bottom: 6px; }
+.why-card .who { font-size: 0.72em; letter-spacing: .08em; text-transform: uppercase; color: #4d4d4d; font-weight: 500; margin-bottom: 4px; }
+.why-card p { font-size: 0.9em; color: #4d4d4d; margin: 0; line-height: 1.42; }
+.punch { margin-top: 36px; text-align: center; font-family: 'Red Hat Display', sans-serif; font-size: 1.45em; color: #151515; }
+.punch b { color: var(--rh-red); font-weight: 500; }
+
+/* Ask slide links (icons rendered white on red) */
+.ask-social .social-row .ic { width: 26px; height: 26px; color: #fff; flex-shrink: 0; }
+.ask-social .social-row:hover span { text-decoration: underline; }
+.ask-next { margin: 18px 0 0; padding: 0; list-style: none; }
+.ask-next li { color: #fff; font-size: 1.05em; padding: 6px 0 6px 22px; position: relative; margin: 0; }
+.ask-next li::before { content: ''; position: absolute; left: 0; top: 0.95em; width: 8px; height: 8px; background: #fff; border-radius: 50%; }
+
+/* Speaker notes (press N) */
+.notes { display: none; }
+body.show-notes .slide.active .notes { display: block; position: fixed; left: 50%; transform: translateX(-50%); bottom: 96px; width: min(1100px, 90vw);
+    background: rgba(21,21,21,.95); color: #fff; padding: 16px 22px; font-size: 0.9em; line-height: 1.5; z-index: 999; border-top: 3px solid var(--rh-red); }
+body.show-notes .slide.active .notes::before { content: 'Speaker notes'; display: block; font-size: .72em; letter-spacing: .08em; text-transform: uppercase; color: #ff7a7a; margin-bottom: 4px; }
+body.show-notes .slide.active { overflow: visible; }
+
+@media print {
+  .wf .a, .wf .c, .wf .ring { animation: none !important; }
+  .wf-replay, .notes { display: none !important; }
+  .slide.is-dark, .bridge, .dark-panel.is-callout, .wf-end.is-ok .box, .show-hero .play, .tst span.on,
+  .ba .col.is-before, .why-card, .recap .stop-card { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .slide.is-dark { background: #151515 !important; }
+  .dark-panel.is-callout { background: #151515 !important; border-left: none !important; }
+  .dark-panel.is-callout .big, .dark-panel.is-callout .big * { color: #fff !important; }
+  .dark-panel.is-callout .big b { color: #ff7a7a !important; }
+  .dark-panel.is-callout p { color: #c7c7c7 !important; }
+}
+
+  </style>
+
+<style>
+/* ── Button-stepped workflow (moves only on button press) ── */
+.wf-host { flex: 1; min-height: 0; display: flex; }
+.wfs .st { transition: opacity .45s ease; }
+.wfs [data-s] { opacity: .13; }
+.wfs [data-s].on { opacity: 1; }
+.wfs .wf-conn[data-s] { stroke-dashoffset: 1; transition: stroke-dashoffset .7s ease-in-out, opacity .3s; }
+.wfs .wf-conn[data-s].on { stroke-dashoffset: 0; }
+.wfs .ring { opacity: 0; transition: opacity .3s; }
+.wfs .cur .ring { opacity: 1; animation: wfPulse 1.6s ease-in-out infinite; }
+@keyframes wfPulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+.wf .wf-lbl.is-mute { fill: #707070; }
+.wf-end.is-neutral .box { fill: #f2f2f2; stroke: #707070; stroke-dasharray: 4 3; }
+.wf-end.is-neutral .et { fill: #4d4d4d; font-size: 12.5px; }
+.wf .wf-code { fill: #151515; }
+.wf .wf-code-h { font-size: 11.5px; letter-spacing: .04em; fill: #a3a3a3; font-weight: 500; }
+.wf .wf-code-t { font-family: 'Red Hat Mono', monospace; font-size: 13px; fill: #e0e0e0; white-space: pre; }
+.wf .wf-code-t.is-del { fill: #f9a8a8; }
+.wf .wf-code-t.is-add { fill: #afdc8f; }
+.wf .pill { fill: #fff; stroke: #c7c7c7; transition: fill .35s, stroke .35s; }
+.wf .pill.progress { fill: #fff; stroke: #0066cc; stroke-width: 1.5; }
+.wf .pill.ok { fill: #3d7317; stroke: #3d7317; }
+.wf .pill.warn { fill: #fff; stroke: #f0561d; stroke-width: 1.5; }
+.wf .pill-t { font-size: 13px; font-weight: 500; fill: #4d4d4d; }
+.wf .pill-t.progress { fill: #0066cc; }
+.wf .pill-t.ok { fill: #fff; }
+.wf .pill-t.warn { fill: #b1380b; }
+.wf-ctrl { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.wf-btns { display: flex; align-items: center; gap: 10px; }
+.wf-btn { font: 500 0.8em 'Red Hat Text', sans-serif; color: #0066cc; background: #fff; border: 1px solid #0066cc;
+          border-radius: 16px; padding: 5px 14px; cursor: pointer; }
+.wf-btn:hover:not(:disabled) { background: #0066cc; color: #fff; }
+.wf-btn.is-primary { background: #ee0000; border-color: #ee0000; color: #fff; padding: 6px 20px; }
+.wf-btn.is-primary:hover:not(:disabled) { background: #a60000; border-color: #a60000; }
+.wf-btn:disabled { opacity: .4; cursor: default; }
+.wf-count { margin-left: auto; font-size: 0.78em; color: #707070; letter-spacing: .04em; }
+.wf-count b { color: #151515; font-weight: 500; }
+.wf-cap { min-height: 2.9em; font-size: 0.92em; line-height: 1.45; color: #151515; border-left: 3px solid #ee0000;
+          padding: 6px 0 6px 14px; background: #f5f5f5; margin: 0; }
+.wf-cap b { font-weight: 500; }
+.wf-scenario { margin: -10px 0 4px; }
+@media print {
+  .wfs [data-s] { opacity: 1 !important; }
+  .wfs .wf-conn[data-s] { stroke-dashoffset: 0 !important; }
+  .wfs .ring { display: none; }
+  .wf-btns { display: none !important; }
+  .wf .pill.ok, .wf .wf-code { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
+</style>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="presentation-container">
+  <div class="deck-container">
+
+<div class="slide active title-slide">
+  <div class="title-rail" aria-hidden="true"><span class="title-rail-accent"></span></div>
+  <div class="title-copy">
+    <p class="eyebrow">Red Hat Ansible Automation Platform for network teams</p>
+    <h1 class="main-title">Firewall change, from request to drift protection</h1>
+    <p class="subtitle">ServiceNow, NetBox and FortiGate, orchestrated end to end</p>
+    <p class="event-info">Demo: a validated firewall change, then real-time drift detection</p>
+  </div>
+  <div class="slide-footer"><svg class="rh-logo" viewBox="0 0 613 145" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Red Hat">
+<path fill="#e00" d="M127.47,83.49c12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42l-7.45-32.36c-1.72-7.12-3.23-10.35-15.73-16.6C124.89,8.69,103.76.5,97.51.5,91.69.5,90,8,83.06,8c-6.68,0-11.64-5.6-17.89-5.6-6,0-9.91,4.09-12.93,12.5,0,0-8.41,23.72-9.49,27.16A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33C22.27,52,.5,55,.5,74.22c0,31.48,74.59,70.28,133.65,70.28,45.28,0,56.7-20.48,56.7-36.65,0-12.72-11-27.16-30.83-35.78"/>
+<path fill="#151515" d="M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33l3.66-9.06A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45,12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42Z"/>
+<path fill="#151515" d="M579.74,92.8c0,11.89,7.15,17.67,20.19,17.67a52.11,52.11,0,0,0,11.89-1.68V95a24.84,24.84,0,0,1-7.68,1.16c-5.37,0-7.36-1.68-7.36-6.73V68.3h15.56V54.1H596.78v-18l-17,3.68V54.1H568.49V68.3h11.25Zm-53,.32c0-3.68,3.69-5.47,9.26-5.47a43.12,43.12,0,0,1,10.1,1.26v7.15a21.51,21.51,0,0,1-10.63,2.63c-5.46,0-8.73-2.1-8.73-5.57m5.2,17.56c6,0,10.84-1.26,15.36-4.31v3.37h16.82V74.08c0-13.56-9.14-21-24.39-21-8.52,0-16.94,2-26,6.1l6.1,12.52c6.52-2.74,12-4.42,16.83-4.42,7,0,10.62,2.73,10.62,8.31v2.73a49.53,49.53,0,0,0-12.62-1.58c-14.31,0-22.93,6-22.93,16.73,0,9.78,7.78,17.24,20.19,17.24m-92.44-.94h18.09V80.92h30.29v28.82H506V36.12H487.93V64.41H457.64V36.12H439.55ZM370.62,81.87c0-8,6.31-14.1,14.62-14.1A17.22,17.22,0,0,1,397,72.09V91.54A16.36,16.36,0,0,1,385.24,96c-8.2,0-14.62-6.1-14.62-14.09m26.61,27.87h16.83V32.44l-17,3.68V57.05a28.3,28.3,0,0,0-14.2-3.68c-16.19,0-28.92,12.51-28.92,28.5a28.25,28.25,0,0,0,28.4,28.6,25.12,25.12,0,0,0,14.93-4.83ZM320,67c5.36,0,9.88,3.47,11.67,8.83H308.47C310.15,70.3,314.36,67,320,67M291.33,82c0,16.2,13.25,28.82,30.28,28.82,9.36,0,16.2-2.53,23.25-8.42l-11.26-10c-2.63,2.74-6.52,4.21-11.14,4.21a14.39,14.39,0,0,1-13.68-8.83h39.65V83.55c0-17.67-11.88-30.39-28.08-30.39a28.57,28.57,0,0,0-29,28.81M262,51.58c6,0,9.36,3.78,9.36,8.31S268,68.2,262,68.2H244.11V51.58Zm-36,58.16h18.09V82.92h13.77l13.89,26.82H292l-16.2-29.45a22.27,22.27,0,0,0,13.88-20.72c0-13.25-10.41-23.45-26-23.45H226Z"/>
+</svg></div>
+  <div class="notes">Set the stage: this is not a sales pitch, you already own AAP. Today is about what day-to-day automation looks like for the network team, using the most common ticket you get.</div>
+</div>
+<div class="slide">
+  <div class="rh-ticks" aria-hidden="true"></div>
+  <h1 class="slide-title is-centered">Agenda</h1>
+  <div class="slide-content">
+    <div class="agenda-layout">
+      <ul class="content-list is-bullets is-loose">
+        <li><strong>The ticket:</strong> the firewall request every network team knows</li>
+        <li><strong>How it fits:</strong> ServiceNow, Ansible Automation Platform, NetBox, FortiGate</li>
+        <li><strong>Demo 1:</strong> from request to validated, tested, closed change</li>
+        <li><strong>Demo 2:</strong> real-time drift detection and correction</li>
+        <li><strong>Next:</strong> what you can build from here</li>
+      </ul>
+      <div class="slide-icon"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M20.685 27.292a.625.625 0 0 0-.625.625v3.295a12.817 12.817 0 0 1-3.937.021v-3.27a.625.625 0 0 0-.474-.606 9.571 9.571 0 0 1-2.475-1 .625.625 0 0 0-.755.1l-2.33 2.328a13.352 13.352 0 0 1-2.793-2.774l2.317-2.317a.625.625 0 0 0 .095-.762 9.581 9.581 0 0 1-1.043-2.495.625.625 0 0 0-.605-.468H4.777c-.102-.673-.152-1.322-.152-1.969s.05-1.296.152-1.969H8.06a.625.625 0 0 0 .605-.468 9.58 9.58 0 0 1 1.043-2.496.626.626 0 0 0-.095-.762L7.296 9.989a13.352 13.352 0 0 1 2.794-2.774l2.33 2.329c.2.2.51.241.754.099a9.571 9.571 0 0 1 2.475-1 .625.625 0 0 0 .474-.607v-3.27c1.374-.2 2.622-.183 3.937.022v3.295a.625.625 0 0 0 1.25 0v-3.82a.625.625 0 0 0-.506-.613c-1.8-.35-3.499-.377-5.417-.03a.625.625 0 0 0-.514.615V7.56a10.83 10.83 0 0 0-1.901.768l-2.37-2.37a.626.626 0 0 0-.793-.075A14.628 14.628 0 0 0 5.964 9.7a.626.626 0 0 0 .073.798l2.356 2.356c-.33.614-.6 1.26-.806 1.927H4.25a.625.625 0 0 0-.615.51c-.173.922-.26 1.833-.26 2.709s.087 1.787.26 2.709c.055.296.314.51.615.51h3.338c.206.668.475 1.313.805 1.927l-2.356 2.356a.626.626 0 0 0-.073.798 14.628 14.628 0 0 0 3.845 3.817c.248.168.58.136.793-.075l2.37-2.37a10.83 10.83 0 0 0 1.9.768v3.325c0 .302.217.561.515.615a14.61 14.61 0 0 0 2.613.245 14.8 14.8 0 0 0 2.804-.275.625.625 0 0 0 .506-.614v-3.819a.625.625 0 0 0-.625-.625Z"/>
+  <path d="M22.562 18.625h3.876a3.13 3.13 0 0 0 3.062 2.5c1.723 0 3.125-1.402 3.125-3.125s-1.402-3.125-3.125-3.125a3.13 3.13 0 0 0-3.062 2.5h-3.876a4.575 4.575 0 0 0-.894-2.16l3.112-3.11c.494.327 1.084.52 1.72.52 1.723 0 3.125-1.402 3.125-3.125S28.223 6.375 26.5 6.375 23.375 7.777 23.375 9.5c0 .636.193 1.226.52 1.72l-3.11 3.111A4.58 4.58 0 0 0 18 13.375c-2.55 0-4.625 2.075-4.625 4.625S15.45 22.625 18 22.625a4.58 4.58 0 0 0 2.784-.956l3.112 3.11a3.103 3.103 0 0 0-.521 1.721c0 1.723 1.402 3.125 3.125 3.125s3.125-1.402 3.125-3.125-1.402-3.125-3.125-3.125c-.636 0-1.226.193-1.72.52l-3.111-3.11c.47-.62.782-1.354.893-2.16Zm6.938-2.5c1.034 0 1.875.84 1.875 1.875s-.841 1.875-1.875 1.875-1.875-.84-1.875-1.875.841-1.875 1.875-1.875Zm-3-8.5c1.034 0 1.875.84 1.875 1.875s-.841 1.875-1.875 1.875a1.87 1.87 0 0 1-1.323-.548s0-.002-.002-.003c0 0-.002 0-.003-.002a1.869 1.869 0 0 1-.547-1.322c0-1.034.841-1.875 1.875-1.875ZM14.625 18c0-1.861 1.514-3.375 3.375-3.375s3.375 1.514 3.375 3.375-1.514 3.375-3.375 3.375-3.375-1.514-3.375-3.375Zm13.75 8.5a1.877 1.877 0 0 1-1.875 1.875 1.876 1.876 0 0 1-1.328-3.197l.003-.002.002-.003a1.87 1.87 0 0 1 1.323-.548c1.034 0 1.875.84 1.875 1.875Z"/></svg></div>
+    </div>
+  </div>
+  <div class="slide-footer"><svg class="rh-logo" viewBox="0 0 613 145" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Red Hat">
+<path fill="#e00" d="M127.47,83.49c12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42l-7.45-32.36c-1.72-7.12-3.23-10.35-15.73-16.6C124.89,8.69,103.76.5,97.51.5,91.69.5,90,8,83.06,8c-6.68,0-11.64-5.6-17.89-5.6-6,0-9.91,4.09-12.93,12.5,0,0-8.41,23.72-9.49,27.16A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33C22.27,52,.5,55,.5,74.22c0,31.48,74.59,70.28,133.65,70.28,45.28,0,56.7-20.48,56.7-36.65,0-12.72-11-27.16-30.83-35.78"/>
+<path fill="#151515" d="M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33l3.66-9.06A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45,12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42Z"/>
+<path fill="#151515" d="M579.74,92.8c0,11.89,7.15,17.67,20.19,17.67a52.11,52.11,0,0,0,11.89-1.68V95a24.84,24.84,0,0,1-7.68,1.16c-5.37,0-7.36-1.68-7.36-6.73V68.3h15.56V54.1H596.78v-18l-17,3.68V54.1H568.49V68.3h11.25Zm-53,.32c0-3.68,3.69-5.47,9.26-5.47a43.12,43.12,0,0,1,10.1,1.26v7.15a21.51,21.51,0,0,1-10.63,2.63c-5.46,0-8.73-2.1-8.73-5.57m5.2,17.56c6,0,10.84-1.26,15.36-4.31v3.37h16.82V74.08c0-13.56-9.14-21-24.39-21-8.52,0-16.94,2-26,6.1l6.1,12.52c6.52-2.74,12-4.42,16.83-4.42,7,0,10.62,2.73,10.62,8.31v2.73a49.53,49.53,0,0,0-12.62-1.58c-14.31,0-22.93,6-22.93,16.73,0,9.78,7.78,17.24,20.19,17.24m-92.44-.94h18.09V80.92h30.29v28.82H506V36.12H487.93V64.41H457.64V36.12H439.55ZM370.62,81.87c0-8,6.31-14.1,14.62-14.1A17.22,17.22,0,0,1,397,72.09V91.54A16.36,16.36,0,0,1,385.24,96c-8.2,0-14.62-6.1-14.62-14.09m26.61,27.87h16.83V32.44l-17,3.68V57.05a28.3,28.3,0,0,0-14.2-3.68c-16.19,0-28.92,12.51-28.92,28.5a28.25,28.25,0,0,0,28.4,28.6,25.12,25.12,0,0,0,14.93-4.83ZM320,67c5.36,0,9.88,3.47,11.67,8.83H308.47C310.15,70.3,314.36,67,320,67M291.33,82c0,16.2,13.25,28.82,30.28,28.82,9.36,0,16.2-2.53,23.25-8.42l-11.26-10c-2.63,2.74-6.52,4.21-11.14,4.21a14.39,14.39,0,0,1-13.68-8.83h39.65V83.55c0-17.67-11.88-30.39-28.08-30.39a28.57,28.57,0,0,0-29,28.81M262,51.58c6,0,9.36,3.78,9.36,8.31S268,68.2,262,68.2H244.11V51.58Zm-36,58.16h18.09V82.92h13.77l13.89,26.82H292l-16.2-29.45a22.27,22.27,0,0,0,13.88-20.72c0-13.25-10.41-23.45-26-23.45H226Z"/>
+</svg></div>
+</div>
+<div class="slide">
+  <div class="rh-ticks" aria-hidden="true"></div>
+  <div class="section-chip"><b>01</b> &nbsp;The ticket</div>
+  <h1 class="slide-title">"app-web needs to reach db-prod on TCP 5432"</h1>
+  <div class="title-accent"></div>
+  <div class="slide-content is-vcenter">
+    <div class="ba">
+      <div class="col is-before">
+        <div class="col-title">Today</div>
+        <ul>
+          <li>Emails back and forth to find out which IPs and ports are really needed</li>
+          <li>Someone looks up addresses and interfaces, then types CLI in a change window</li>
+          <li>Evidence is a screenshot, if anyone remembers</li>
+          <li>A "quick fix" on a Friday night is noticed weeks later, or never</li>
+        </ul>
+      </div>
+      <div class="arrow" aria-hidden="true">&rarr;</div>
+      <div class="col is-after">
+        <div class="col-title">With Ansible Automation Platform</div>
+        <ul>
+          <li>A catalog request by name: <span class="tag">app-web</span> → <span class="tag">db-prod</span>, TCP 5432</li>
+          <li>Validated against <b>NetBox</b> and security guardrails before anything changes</li>
+          <li>One approval, then implemented, tested and closed with evidence</li>
+          <li>Manual drift detected in real time and corrected from NetBox</li>
+        </ul>
+      </div>
+    </div>
+    <div class="bridge"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M20.74 32.35C31 30.4 35.2 17.42 28.06 9.83l.55-.55 1 1a.62.62 0 0 0 .88-.88l-2.86-2.86c-.56-.58-1.46.32-.88.88l1 1-.55.55a13.35 13.35 0 0 0-8.55-3.53v-.82H20a.62.62 0 0 0 0-1.24h-4a.62.62 0 0 0 0 1.24h1.37v.79c-7.06.12-13.11 6.53-13 13.59-.15 8.42 8.17 15.21 16.37 13.35Zm-.25-1.23A12.42 12.42 0 0 1 6.15 15.44c3.81-12.2 21.22-11.47 24 1a12.44 12.44 0 0 1-9.66 14.68Z"/>
+  <path d="M11 11.38a.63.63 0 1 0 .63.62.62.62 0 0 0-.63-.62Zm-3 7.07a.63.63 0 1 0 .63.63.63.63 0 0 0-.63-.63Zm3 6.92a.63.63 0 1 0 .63.63.63.63 0 0 0-.63-.63Zm7 3.01a.63.63 0 1 0 .63.63.63.63 0 0 0-.63-.63Zm7-3a.63.63 0 1 0 .63.62.62.62 0 0 0-.63-.62Zm3-5.75a.63.63 0 1 0-.62-.63.63.63 0 0 0 .62.63Zm-3-8.26a.63.63 0 1 0 .63.63.63.63 0 0 0-.63-.63Zm-4.51 9.2A3 3 0 0 0 21 19a3 3 0 0 0-2.33-2.88V9a.62.62 0 0 0-.67-.62.63.63 0 0 0-.63.62v7.12A2.95 2.95 0 0 0 18 22a2.86 2.86 0 0 0 1.61-.49l1.66 1.69a.62.62 0 0 0 .89-.87ZM16.3 19a1.7 1.7 0 1 1 1.7 1.7 1.7 1.7 0 0 1-1.7-1.7Z"/></svg><span>Days of email and CLI become minutes. <b>And the firewall stays the way NetBox says it should be.</b></span></div>
+  </div>
+  <div class="slide-footer"><svg class="rh-logo" viewBox="0 0 613 145" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Red Hat">
+<path fill="#e00" d="M127.47,83.49c12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42l-7.45-32.36c-1.72-7.12-3.23-10.35-15.73-16.6C124.89,8.69,103.76.5,97.51.5,91.69.5,90,8,83.06,8c-6.68,0-11.64-5.6-17.89-5.6-6,0-9.91,4.09-12.93,12.5,0,0-8.41,23.72-9.49,27.16A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33C22.27,52,.5,55,.5,74.22c0,31.48,74.59,70.28,133.65,70.28,45.28,0,56.7-20.48,56.7-36.65,0-12.72-11-27.16-30.83-35.78"/>
+<path fill="#151515" d="M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33l3.66-9.06A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45,12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42Z"/>
+<path fill="#151515" d="M579.74,92.8c0,11.89,7.15,17.67,20.19,17.67a52.11,52.11,0,0,0,11.89-1.68V95a24.84,24.84,0,0,1-7.68,1.16c-5.37,0-7.36-1.68-7.36-6.73V68.3h15.56V54.1H596.78v-18l-17,3.68V54.1H568.49V68.3h11.25Zm-53,.32c0-3.68,3.69-5.47,9.26-5.47a43.12,43.12,0,0,1,10.1,1.26v7.15a21.51,21.51,0,0,1-10.63,2.63c-5.46,0-8.73-2.1-8.73-5.57m5.2,17.56c6,0,10.84-1.26,15.36-4.31v3.37h16.82V74.08c0-13.56-9.14-21-24.39-21-8.52,0-16.94,2-26,6.1l6.1,12.52c6.52-2.74,12-4.42,16.83-4.42,7,0,10.62,2.73,10.62,8.31v2.73a49.53,49.53,0,0,0-12.62-1.58c-14.31,0-22.93,6-22.93,16.73,0,9.78,7.78,17.24,20.19,17.24m-92.44-.94h18.09V80.92h30.29v28.82H506V36.12H487.93V64.41H457.64V36.12H439.55ZM370.62,81.87c0-8,6.31-14.1,14.62-14.1A17.22,17.22,0,0,1,397,72.09V91.54A16.36,16.36,0,0,1,385.24,96c-8.2,0-14.62-6.1-14.62-14.09m26.61,27.87h16.83V32.44l-17,3.68V57.05a28.3,28.3,0,0,0-14.2-3.68c-16.19,0-28.92,12.51-28.92,28.5a28.25,28.25,0,0,0,28.4,28.6,25.12,25.12,0,0,0,14.93-4.83ZM320,67c5.36,0,9.88,3.47,11.67,8.83H308.47C310.15,70.3,314.36,67,320,67M291.33,82c0,16.2,13.25,28.82,30.28,28.82,9.36,0,16.2-2.53,23.25-8.42l-11.26-10c-2.63,2.74-6.52,4.21-11.14,4.21a14.39,14.39,0,0,1-13.68-8.83h39.65V83.55c0-17.67-11.88-30.39-28.08-30.39a28.57,28.57,0,0,0-29,28.81M262,51.58c6,0,9.36,3.78,9.36,8.31S268,68.2,262,68.2H244.11V51.58Zm-36,58.16h18.09V82.92h13.77l13.89,26.82H292l-16.2-29.45a22.27,22.27,0,0,0,13.88-20.72c0-13.25-10.41-23.45-26-23.45H226Z"/>
+</svg></div>
+  <div class="notes">Ask: how long does this ticket take you today, from request to working access? Usually days, mostly waiting on people. Keep the status page open in another tab: right now it is red.</div>
+</div>
+<div class="slide">
+  <div class="rh-ticks" aria-hidden="true"></div>
+  <div class="section-chip"><b>01</b> &nbsp;How it fits</div>
+  <h1 class="slide-title">Works with the tools you already run</h1>
+  <div class="title-accent"></div>
+  <div class="slide-content is-vcenter">
+    <div class="arch">
+      <div class="lane"><h4><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M31 4.38H5a.62.62 0 0 0-.62.62v6a.62.62 0 0 0 .62.62h8a.62.62 0 0 0 0-1.24H5.62V5.62h24.76v4.76H22a.62.62 0 0 0 0 1.24h9a.62.62 0 0 0 .62-.62V5a.62.62 0 0 0-.62-.62Zm-24.06 15H5.62v-4.76H13a.62.62 0 0 0 0-1.24H5a.62.62 0 0 0-.62.62v6a.62.62 0 0 0 .62.62h1.94a.62.62 0 0 0 0-1.24Zm24.06-6h-9a.62.62 0 0 0 0 1.24h9a.62.62 0 0 0 0-1.24Z"/>
+  <path d="m28.14 18.39-8.52-1.89v-6a2.12 2.12 0 0 0-4.24 0V21c-1.11-1.41-2.54-2.81-3.88-2.81a2.12 2.12 0 0 0-1.22 3.86 2.84 2.84 0 0 1 1.1 2C13 34.67 28.33 33.78 28.62 23v-4a.62.62 0 0 0-.48-.61ZM27.38 23c-.23 9.21-13.4 10-14.76.92A4.1 4.1 0 0 0 11 21.05a.87.87 0 0 1 .5-1.58c.89 0 2.49 1.55 4 3.87a.63.63 0 0 0 1.12-.34V10.5a.88.88 0 0 1 1.76 0V17a.62.62 0 0 0 .48.61l8.52 1.89Z"/></svg>ServiceNow</h4><p>Request catalog, change and incident records. Where people ask, approve and audit.</p></div>
+      <div class="link"><div class="line"></div>new request</div>
+      <div class="lane"><h4><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M27 23.375c-1.23 0-2.26.855-2.542 2H14a.625.625 0 0 0-.625.625c0 2.412-1.962 4.375-4.375 4.375S4.625 28.412 4.625 26a4.388 4.388 0 0 1 3.5-4.288.624.624 0 1 0-.25-1.225A5.642 5.642 0 0 0 3.375 26 5.631 5.631 0 0 0 9 31.625a5.632 5.632 0 0 0 5.588-5h9.87a2.625 2.625 0 0 0 2.542 2c1.447 0 2.625-1.178 2.625-2.625S28.447 23.375 27 23.375Zm0 4c-.758 0-1.375-.617-1.375-1.375s.617-1.375 1.375-1.375 1.375.617 1.375 1.375-.617 1.375-1.375 1.375Z"/>
+  <path d="M20.767 5.103a5.583 5.583 0 0 0-4.274-.522 5.586 5.586 0 0 0-3.39 2.652 5.586 5.586 0 0 0-.522 4.274c.345 1.243 1.106 2.286 2.138 3.03l-5.05 8.935a2.593 2.593 0 0 0-.67-.097c-1.446 0-2.624 1.178-2.624 2.625S7.553 28.625 9 28.625s2.625-1.178 2.625-2.625a2.61 2.61 0 0 0-.858-1.928l5.315-9.408.003-.003a.625.625 0 0 0-.237-.852c-1.018-.575-1.75-1.51-2.063-2.636s-.17-2.307.406-3.324c.574-1.018 1.51-1.75 2.636-2.064s2.307-.168 3.325.406a4.386 4.386 0 0 1 2.012 5.155.625.625 0 1 0 1.188.386 5.64 5.64 0 0 0-2.586-6.63ZM9 27.375c-.758 0-1.375-.617-1.375-1.375S8.242 24.625 9 24.625s1.375.617 1.375 1.375S9.758 27.375 9 27.375Z"/>
+  <path d="M31.919 23.271a5.631 5.631 0 0 0-7.092-2.46l-5.032-8.906c.508-.479.83-1.153.83-1.905 0-1.447-1.178-2.625-2.625-2.625S15.375 8.553 15.375 10s1.178 2.625 2.625 2.625c.246 0 .479-.045.704-.108l5.322 9.419c.013.022.038.032.053.052.043.06.09.11.148.15a.667.667 0 0 0 .1.05c.057.025.115.04.176.047.024.003.044.018.068.018.012 0 .023-.008.034-.01a.622.622 0 0 0 .273-.07 4.378 4.378 0 0 1 5.948 1.704 4.381 4.381 0 0 1-1.705 5.948 4.387 4.387 0 0 1-5.447-.981.625.625 0 1 0-.951.81 5.627 5.627 0 0 0 4.284 1.967 5.621 5.621 0 0 0 2.72-.702 5.633 5.633 0 0 0 2.192-7.647ZM16.625 10c0-.758.617-1.375 1.375-1.375s1.375.617 1.375 1.375-.617 1.375-1.375 1.375-1.375-.617-1.375-1.375Z"/></svg>Event-Driven Ansible</h4><p>Rulebooks react in seconds to new requests and FortiGate config changes.</p></div>
+      <div class="link"><div class="line"></div>launch</div>
+      <div class="lane is-ao"><h4><svg class="aap-tech-icon" role="img" aria-label="Red Hat Ansible Automation Platform" id="uuid-779f2a79-7bc3-4651-aa90-e0120e255ae0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 38 38"><defs><style>.uuid-6998fa22-ec9a-4e2f-9d0d-f4bc3361e80e{fill:#e00;}.uuid-2a01d04c-89d4-48ba-a2d8-51034215da9b{fill:#fff;}.uuid-a19226e8-b71f-481c-815f-1ed60f4363a6{fill:#4d4d4d;}</style></defs><rect x="1" y="1" width="36" height="36" rx="9" ry="9"/><path class="uuid-a19226e8-b71f-481c-815f-1ed60f4363a6" d="m28,2.25c4.27338,0,7.75,3.47664,7.75,7.75v18c0,4.27336-3.47662,7.75-7.75,7.75H10c-4.27338,0-7.75-3.47664-7.75-7.75V10c0-4.27336,3.47662-7.75,7.75-7.75h18m0-1.25H10C5.02942,1,1,5.02944,1,10v18c0,4.97057,4.02942,9,9,9h18c4.97058,0,9-4.02943,9-9V10c0-4.97056-4.02942-9-9-9h0Z"/><path class="uuid-2a01d04c-89d4-48ba-a2d8-51034215da9b" d="m15,23.625c-.08594,0-.17383-.01758-.25684-.05566-.31445-.1416-.45508-.51172-.3125-.82617l2.02051-4.48145c.00293-.00586.00586-.01172.00781-.01758l1.97168-4.36914c.20117-.44922.9375-.44922,1.13867,0l4,8.86816c.11814.25977.04395.56641-.17871.74512-.22266.17773-.53613.18262-.7666.01172l-5.34961-4.02148-1.70508,3.77832c-.10352.23145-.33105.36816-.56934.36816Zm2.80078-5.31445l3.62891,2.72754-2.42969-5.38574-1.19922,2.6582Z"/><path class="uuid-6998fa22-ec9a-4e2f-9d0d-f4bc3361e80e" d="m19,30.125c-6.13477,0-11.125-4.99023-11.125-11.125s4.99023-11.125,11.125-11.125,11.125,4.99023,11.125,11.125-4.99023,11.125-11.125,11.125Zm0-21c-5.44531,0-9.875,4.42969-9.875,9.875s4.42969,9.875,9.875,9.875,9.875-4.42969,9.875-9.875-4.42969-9.875-9.875-9.875Z"/></svg>Automation controller</h4>
+        <div class="chips">
+          <div><b>Workflows</b>Change and drift, end to end</div>
+          <div><b>Approvals</b>Human gate with evidence</div>
+          <div><b>Job templates</b>Validate, snapshot, implement, check</div>
+          <div><b>Rollback</b>Automatic, snapshot-based</div>
+        </div></div>
+      <div class="link"><div class="line"></div>Ansible</div>
+      <div class="lane"><h4><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="m31.13 17.39-5.5-1.17a.57.57 0 0 0-.26 0l-5.5 1.17a.62.62 0 0 0-.49.61v6.5c.28 8.1 12 8.11 12.25 0V18a.62.62 0 0 0-.5-.61Zm-.75 7.11c-.21 6.44-9.55 6.44-9.76 0v-6l4.88-1 4.88 1Z"/>
+  <path d="M24.17 23.15a.63.63 0 0 0-.88.89l1.06 1.06a.63.63 0 0 0 .88 0l2.48-2.48a.63.63 0 0 0-.88-.89l-2 2Z"/>
+  <path d="M31 5.38H5a.61.61 0 0 0-.62.62v24a.62.62 0 0 0 .62.62h14a.62.62 0 0 0 0-1.24h-6.38v-4.76H17a.62.62 0 0 0 0-1.24H5.62v-4.76H17a.62.62 0 0 0 0-1.24h-4.38v-4.76h17.76V15a.62.62 0 0 0 1.24 0V6a.61.61 0 0 0-.62-.62Zm-25.38 6V6.62h13.76v4.76Zm5.76 13.24v4.76H5.62v-4.76Zm0-7.24H5.62v-4.76h5.76Zm9.24-6V6.62h9.76v4.76Z"/></svg>FortiGate</h4><p>Enforcement point. Policy changes and a config-change webhook back to EDA.</p></div>
+    </div>
+    <div class="arch-itsm"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M16.62 12.5a4.12 4.12 0 1 0-4.12 4.12 4.13 4.13 0 0 0 4.12-4.12Zm-4.12 2.88a2.88 2.88 0 1 1 2.88-2.88 2.88 2.88 0 0 1-2.88 2.88Zm5 4a4.12 4.12 0 1 0 4.12 4.12 4.13 4.13 0 0 0-4.12-4.12Zm0 7a2.88 2.88 0 1 1 2.88-2.88 2.88 2.88 0 0 1-2.88 2.88ZM31.62 12.5a4.12 4.12 0 1 0-4.12 4.12 4.13 4.13 0 0 0 4.12-4.12Zm-4.12 2.88a2.88 2.88 0 1 1 2.88-2.88 2.88 2.88 0 0 1-2.88 2.88ZM5 8.38a.61.61 0 0 0-.62.62v7a.62.62 0 0 0 1.24 0V9A.61.61 0 0 0 5 8.38Zm0 11a.61.61 0 0 0-.62.62v7a.62.62 0 0 0 1.24 0v-7a.61.61 0 0 0-.62-.62Zm5 0a.61.61 0 0 0-.62.62v7a.62.62 0 0 0 1.24 0v-7a.61.61 0 0 0-.62-.62Zm15 0a.61.61 0 0 0-.62.62v7a.62.62 0 0 0 1.24 0v-7a.61.61 0 0 0-.62-.62Zm5 0a.61.61 0 0 0-.62.62v7a.62.62 0 0 0 1.24 0v-7a.61.61 0 0 0-.62-.62Zm-10-2.76a.61.61 0 0 0 .62-.62V9a.62.62 0 0 0-1.24 0v7a.61.61 0 0 0 .62.62Z"/></svg><span><b>NetBox is the source of truth.</b> IPAM, devices and a <b>Firewall Rule</b> object hold the intended state. Changes are validated against it, and drift is measured against it.</span></div>
+  </div>
+  <div class="slide-footer"><svg class="rh-logo" viewBox="0 0 613 145" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Red Hat">
+<path fill="#e00" d="M127.47,83.49c12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42l-7.45-32.36c-1.72-7.12-3.23-10.35-15.73-16.6C124.89,8.69,103.76.5,97.51.5,91.69.5,90,8,83.06,8c-6.68,0-11.64-5.6-17.89-5.6-6,0-9.91,4.09-12.93,12.5,0,0-8.41,23.72-9.49,27.16A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33C22.27,52,.5,55,.5,74.22c0,31.48,74.59,70.28,133.65,70.28,45.28,0,56.7-20.48,56.7-36.65,0-12.72-11-27.16-30.83-35.78"/>
+<path fill="#151515" d="M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33l3.66-9.06A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45,12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42Z"/>
+<path fill="#151515" d="M579.74,92.8c0,11.89,7.15,17.67,20.19,17.67a52.11,52.11,0,0,0,11.89-1.68V95a24.84,24.84,0,0,1-7.68,1.16c-5.37,0-7.36-1.68-7.36-6.73V68.3h15.56V54.1H596.78v-18l-17,3.68V54.1H568.49V68.3h11.25Zm-53,.32c0-3.68,3.69-5.47,9.26-5.47a43.12,43.12,0,0,1,10.1,1.26v7.15a21.51,21.51,0,0,1-10.63,2.63c-5.46,0-8.73-2.1-8.73-5.57m5.2,17.56c6,0,10.84-1.26,15.36-4.31v3.37h16.82V74.08c0-13.56-9.14-21-24.39-21-8.52,0-16.94,2-26,6.1l6.1,12.52c6.52-2.74,12-4.42,16.83-4.42,7,0,10.62,2.73,10.62,8.31v2.73a49.53,49.53,0,0,0-12.62-1.58c-14.31,0-22.93,6-22.93,16.73,0,9.78,7.78,17.24,20.19,17.24m-92.44-.94h18.09V80.92h30.29v28.82H506V36.12H487.93V64.41H457.64V36.12H439.55ZM370.62,81.87c0-8,6.31-14.1,14.62-14.1A17.22,17.22,0,0,1,397,72.09V91.54A16.36,16.36,0,0,1,385.24,96c-8.2,0-14.62-6.1-14.62-14.09m26.61,27.87h16.83V32.44l-17,3.68V57.05a28.3,28.3,0,0,0-14.2-3.68c-16.19,0-28.92,12.51-28.92,28.5a28.25,28.25,0,0,0,28.4,28.6,25.12,25.12,0,0,0,14.93-4.83ZM320,67c5.36,0,9.88,3.47,11.67,8.83H308.47C310.15,70.3,314.36,67,320,67M291.33,82c0,16.2,13.25,28.82,30.28,28.82,9.36,0,16.2-2.53,23.25-8.42l-11.26-10c-2.63,2.74-6.52,4.21-11.14,4.21a14.39,14.39,0,0,1-13.68-8.83h39.65V83.55c0-17.67-11.88-30.39-28.08-30.39a28.57,28.57,0,0,0-29,28.81M262,51.58c6,0,9.36,3.78,9.36,8.31S268,68.2,262,68.2H244.11V51.58Zm-36,58.16h18.09V82.92h13.77l13.89,26.82H292l-16.2-29.45a22.27,22.27,0,0,0,13.88-20.72c0-13.25-10.41-23.45-26-23.45H226Z"/>
+</svg></div>
+  <div class="notes">Everything here, including the lab itself, is defined as code in Git: provisioning, NetBox, ServiceNow catalog item, AAP and EDA objects. The certified fortinet.fortios collection does the FortiGate work.</div>
+</div>
+<div class="slide">
+  <div class="rh-ticks" aria-hidden="true"></div>
+  <div class="section-chip"><b>02</b> &nbsp;Demo 1 · Request to change</div>
+  <h1 class="slide-title">What you're about to see</h1>
+  <div class="slide-content wf-wrap">
+    
+    <div class="wf-scenario"><span>Scenario: the app team needs <span class="tag">app-web</span> to reach <span class="tag">db-prod</span> on TCP 5432, published through the firewall.</span></div>
+    <div class="wf-host"><svg class="wf wfs" id="wf1" viewBox="0 0 1240 520" role="img" aria-label="Workflow: ServiceNow request, Event-Driven Ansible, intake and validation against NetBox, pre-checks and change, human approval, snapshot, implement, post-check, close out; a failed check routes to rollback."><defs><marker id="arr-wf1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4d4d4d"/></marker><marker id="arrF-wf1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f0561d"/></marker></defs><rect class="wf-zone" x="196" y="4" width="716" height="512" rx="10"/><text class="wf-zone-lbl" x="212" y="26">Ansible Automation Platform · FW Change - E2E workflow</text><text class="wf-zone-lbl" x="14" y="106">ServiceNow</text><g class="wf-node st is-ext" data-s="1"><rect class="box" x="14" y="120" width="160" height="100" rx="6"/><svg x="26" y="132" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="M31 4.38H5a.62.62 0 0 0-.62.62v6a.62.62 0 0 0 .62.62h8a.62.62 0 0 0 0-1.24H5.62V5.62h24.76v4.76H22a.62.62 0 0 0 0 1.24h9a.62.62 0 0 0 .62-.62V5a.62.62 0 0 0-.62-.62Zm-24.06 15H5.62v-4.76H13a.62.62 0 0 0 0-1.24H5a.62.62 0 0 0-.62.62v6a.62.62 0 0 0 .62.62h1.94a.62.62 0 0 0 0-1.24Zm24.06-6h-9a.62.62 0 0 0 0 1.24h9a.62.62 0 0 0 0-1.24Z"/>
+  <path d="m28.14 18.39-8.52-1.89v-6a2.12 2.12 0 0 0-4.24 0V21c-1.11-1.41-2.54-2.81-3.88-2.81a2.12 2.12 0 0 0-1.22 3.86 2.84 2.84 0 0 1 1.1 2C13 34.67 28.33 33.78 28.62 23v-4a.62.62 0 0 0-.48-.61ZM27.38 23c-.23 9.21-13.4 10-14.76.92A4.1 4.1 0 0 0 11 21.05a.87.87 0 0 1 .5-1.58c.89 0 2.49 1.55 4 3.87a.63.63 0 0 0 1.12-.34V10.5a.88.88 0 0 1 1.76 0V17a.62.62 0 0 0 .48.61l8.52 1.89Z"/></svg><text class="t" x="26" y="174">Firewall access</text><text class="t" x="26" y="191">request</text><text class="s" x="26" y="210">Catalog order</text><rect class="ring" x="11" y="117" width="166" height="106" rx="8"/></g><path class="wf-base" d="M174,170 H218"/><path class="wf-conn st" data-s="2" pathLength="1" d="M174,170 H218" marker-end="url(#arr-wf1)"/><g class="wf-node st" data-s="2"><rect class="box" x="220" y="120" width="150" height="100" rx="6"/><rect class="bar" x="220" y="120" width="150" height="4" rx="2"/><svg x="232" y="132" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="M27 23.375c-1.23 0-2.26.855-2.542 2H14a.625.625 0 0 0-.625.625c0 2.412-1.962 4.375-4.375 4.375S4.625 28.412 4.625 26a4.388 4.388 0 0 1 3.5-4.288.624.624 0 1 0-.25-1.225A5.642 5.642 0 0 0 3.375 26 5.631 5.631 0 0 0 9 31.625a5.632 5.632 0 0 0 5.588-5h9.87a2.625 2.625 0 0 0 2.542 2c1.447 0 2.625-1.178 2.625-2.625S28.447 23.375 27 23.375Zm0 4c-.758 0-1.375-.617-1.375-1.375s.617-1.375 1.375-1.375 1.375.617 1.375 1.375-.617 1.375-1.375 1.375Z"/>
+  <path d="M20.767 5.103a5.583 5.583 0 0 0-4.274-.522 5.586 5.586 0 0 0-3.39 2.652 5.586 5.586 0 0 0-.522 4.274c.345 1.243 1.106 2.286 2.138 3.03l-5.05 8.935a2.593 2.593 0 0 0-.67-.097c-1.446 0-2.624 1.178-2.624 2.625S7.553 28.625 9 28.625s2.625-1.178 2.625-2.625a2.61 2.61 0 0 0-.858-1.928l5.315-9.408.003-.003a.625.625 0 0 0-.237-.852c-1.018-.575-1.75-1.51-2.063-2.636s-.17-2.307.406-3.324c.574-1.018 1.51-1.75 2.636-2.064s2.307-.168 3.325.406a4.386 4.386 0 0 1 2.012 5.155.625.625 0 1 0 1.188.386 5.64 5.64 0 0 0-2.586-6.63ZM9 27.375c-.758 0-1.375-.617-1.375-1.375S8.242 24.625 9 24.625s1.375.617 1.375 1.375S9.758 27.375 9 27.375Z"/>
+  <path d="M31.919 23.271a5.631 5.631 0 0 0-7.092-2.46l-5.032-8.906c.508-.479.83-1.153.83-1.905 0-1.447-1.178-2.625-2.625-2.625S15.375 8.553 15.375 10s1.178 2.625 2.625 2.625c.246 0 .479-.045.704-.108l5.322 9.419c.013.022.038.032.053.052.043.06.09.11.148.15a.667.667 0 0 0 .1.05c.057.025.115.04.176.047.024.003.044.018.068.018.012 0 .023-.008.034-.01a.622.622 0 0 0 .273-.07 4.378 4.378 0 0 1 5.948 1.704 4.381 4.381 0 0 1-1.705 5.948 4.387 4.387 0 0 1-5.447-.981.625.625 0 1 0-.951.81 5.627 5.627 0 0 0 4.284 1.967 5.621 5.621 0 0 0 2.72-.702 5.633 5.633 0 0 0 2.192-7.647ZM16.625 10c0-.758.617-1.375 1.375-1.375s1.375.617 1.375 1.375-.617 1.375-1.375 1.375-1.375-.617-1.375-1.375Z"/></svg><text class="t" x="232" y="174">Event-Driven</text><text class="t" x="232" y="191">Ansible</text><text class="s" x="232" y="210">Rulebook polls RITMs</text><rect class="ring" x="217" y="117" width="156" height="106" rx="8"/></g><path class="wf-base" d="M370,170 H393"/><path class="wf-conn st" data-s="3" pathLength="1" d="M370,170 H393" marker-end="url(#arr-wf1)"/><g class="wf-node st" data-s="3"><rect class="box" x="395" y="120" width="150" height="100" rx="6"/><rect class="bar" x="395" y="120" width="150" height="4" rx="2"/><svg x="407" y="132" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="M22 20.71a.62.62 0 0 0-.62.62v2.05h-6.76v-6.76h4.71a.62.62 0 0 0 0-1.24H14a.62.62 0 0 0-.62.62v8a.62.62 0 0 0 .62.62h8a.62.62 0 0 0 .62-.62v-2.67a.62.62 0 0 0-.62-.62Z"/>
+  <path d="M17.11 19.56a.63.63 0 1 0-.89.88l1.34 1.34a.63.63 0 0 0 .88 0l4-4a.63.63 0 0 0-.88-.89L18 20.45Z"/>
+  <path d="M27 7.38h-4a.62.62 0 0 0-.62.62v1.18h-8.76V8a.62.62 0 0 0-.62-.62H9a.62.62 0 0 0-.62.62v23a.62.62 0 0 0 .62.62h18a.62.62 0 0 0 .62-.62V8a.62.62 0 0 0-.62-.62Zm-.62 23H9.62V8.62h2.76v1.19a.62.62 0 0 0 .62.62h10a.62.62 0 0 0 .62-.62V8.62h2.76ZM12 6.62h3.09a.63.63 0 0 0 .67-.4 2.39 2.39 0 0 1 4.48 0 .6.6 0 0 0 .68.4H24a.62.62 0 0 0 0-1.24h-2.77a3.63 3.63 0 0 0-6.46 0H12a.62.62 0 0 0 0 1.24Z"/>
+  <circle cx="18" cy="6" r=".62"/></svg><text class="t" x="407" y="174">Intake &amp;</text><text class="t" x="407" y="191">validate</text><text class="s" x="407" y="210">NetBox + guardrails</text><rect class="ring" x="392" y="117" width="156" height="106" rx="8"/></g><path class="wf-base" d="M545,170 H568"/><path class="wf-conn st" data-s="4" pathLength="1" d="M545,170 H568" marker-end="url(#arr-wf1)"/><g class="wf-node st" data-s="4"><rect class="box" x="570" y="120" width="150" height="100" rx="6"/><rect class="bar" x="570" y="120" width="150" height="4" rx="2"/><svg x="582" y="132" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="M14.5 4.38A10.12 10.12 0 1 0 24.62 14.5 10.13 10.13 0 0 0 14.5 4.38Zm0 19a8.88 8.88 0 1 1 8.88-8.88 8.9 8.9 0 0 1-8.88 8.88Zm16.94 7.18-6-6c-.56-.58-1.46.32-.88.88l6 6a.62.62 0 0 0 .88-.88Z"/>
+  <path d="M14.5 7.38a7.12 7.12 0 0 0-7.12 7.12.62.62 0 1 0 1.24 0 5.89 5.89 0 0 1 5.88-5.88.62.62 0 0 0 0-1.24Zm8.5 15a.63.63 0 1 0 .62.62.62.62 0 0 0-.62-.62Z"/></svg><text class="t" x="582" y="174">Pre-checks</text><text class="t" x="582" y="191">&amp; change</text><text class="s" x="582" y="210">Deny proven, CHG raised</text><rect class="ring" x="567" y="117" width="156" height="106" rx="8"/></g><path class="wf-base" d="M720,170 H743"/><path class="wf-conn st" data-s="5" pathLength="1" d="M720,170 H743" marker-end="url(#arr-wf1)"/><g class="wf-node st" data-s="5"><rect class="box" x="745" y="120" width="150" height="100" rx="6"/><rect class="bar" x="745" y="120" width="150" height="4" rx="2"/><svg x="757" y="132" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="M29.86 20.31a2.77 2.77 0 0 0-1.79-2.58 2.77 2.77 0 0 0-2.16-4.46h-4.33c1.67-2.42 3.09-6.63.43-8.48a2.64 2.64 0 0 0-2.36-.24 2.48 2.48 0 0 0-1.55 2.13c-.08.77 0 1.43-.74 1.8L11 13.05a10.07 10.07 0 0 0-4 4.49c-3 6.4 2 14.23 9.14 14.08h7.38a2.78 2.78 0 0 0 2.29-4.3 2.77 2.77 0 0 0 2-4.37 2.75 2.75 0 0 0 2.05-2.64ZM27.42 16a1.51 1.51 0 0 1-1.51 1.51h-7.33a1.51 1.51 0 0 1 0-3h7.33A1.51 1.51 0 0 1 27.42 16Zm-20 5.59a8.8 8.8 0 0 1 4.28-7.53L18 9.53c1.3-.78 1.19-1.74 1.3-2.71.25-2 2.82-1.24 2.85.47a8.12 8.12 0 0 1-2.29 6h-1.28a2.77 2.77 0 0 0-1.73 4.9 2.76 2.76 0 0 0 0 4.27 2.77 2.77 0 0 0 0 4.28 2.77 2.77 0 0 0-.58 3.65 8.77 8.77 0 0 1-8.88-8.77Zm16.16 8.75h-5a1.52 1.52 0 0 1 0-3h5a1.52 1.52 0 0 1-.03 3.03Zm2.07-4.28h-7a1.51 1.51 0 0 1 0-3h7a1.51 1.51 0 0 1-.03 3.03Zm1.47-4.27h-8.54a1.52 1.52 0 0 1 0-3h8.51a1.52 1.52 0 0 1 0 3.03Z"/></svg><text class="t" x="757" y="174">Network lead</text><text class="t" x="757" y="191">approval</text><text class="s" x="757" y="210">Human approval</text><rect class="ring" x="742" y="117" width="156" height="106" rx="8"/></g><path class="wf-base" d="M820,220 V255 H295 V288"/><path class="wf-conn st" data-s="6" pathLength="1" d="M820,220 V255 H295 V288" marker-end="url(#arr-wf1)"/><g class="wf-node st" data-s="6"><rect class="box" x="220" y="290" width="150" height="100" rx="6"/><rect class="bar" x="220" y="290" width="150" height="4" rx="2"/><svg x="232" y="302" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="M20 30.375H5.625V5.625h24.75V20a.625.625 0 0 0 1.25 0V5A.625.625 0 0 0 31 4.375H5A.625.625 0 0 0 4.375 5v26c0 .345.28.625.625.625h15a.625.625 0 0 0 0-1.25Z"/>
+  <path d="M15 9.375H9a.625.625 0 0 0 0 1.25h6a.625.625 0 0 0 0-1.25Zm12.58.385a.66.66 0 0 0-.14-.2.605.605 0 0 0-.2-.14.633.633 0 0 0-.68.14c-.06.06-.1.13-.14.2-.03.08-.04.16-.04.24 0 .17.06.33.18.44.12.12.28.19.44.19.08 0 .16-.02.24-.05.08-.03.15-.08.2-.14a.594.594 0 0 0 .14-.68ZM15 25.375H9a.625.625 0 0 0 0 1.25h6a.625.625 0 0 0 0-1.25Zm0-8H9a.625.625 0 0 0 0 1.25h6a.625.625 0 0 0 0-1.25Zm12.24.045a.657.657 0 0 0-.48 0 .67.67 0 0 0-.2.14c-.06.06-.1.13-.14.2-.03.08-.05.16-.05.24s.02.16.05.24c.04.07.08.14.14.2.12.12.28.19.44.19.16 0 .33-.07.44-.19.06-.06.11-.12.14-.2.03-.08.05-.16.05-.24s-.02-.16-.05-.24a.55.55 0 0 0-.14-.2.565.565 0 0 0-.2-.14Zm.26 4.955c-1.52 0-2.92.685-3.875 1.793V23a.625.625 0 0 0-1.25 0v3c0 .345.28.625.625.625h3a.625.625 0 0 0 0-1.25h-1.728a3.875 3.875 0 0 1 3.228-1.75c2.137 0 3.875 1.738 3.875 3.875s-1.738 3.875-3.875 3.875a3.883 3.883 0 0 1-3.655-2.583.624.624 0 1 0-1.179.416 5.135 5.135 0 0 0 4.834 3.417c2.826 0 5.125-2.299 5.125-5.125s-2.299-5.125-5.125-5.125Z"/></svg><text class="t" x="232" y="344">Snapshot</text><text class="s" x="232" y="380">Backup on the change</text><rect class="ring" x="217" y="287" width="156" height="106" rx="8"/></g><path class="wf-base" d="M370,340 H393"/><path class="wf-conn st" data-s="7" pathLength="1" d="M370,340 H393" marker-end="url(#arr-wf1)"/><g class="wf-node st" data-s="7"><rect class="box" x="395" y="290" width="150" height="100" rx="6"/><rect class="bar" x="395" y="290" width="150" height="4" rx="2"/><svg x="407" y="302" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="m31.13 17.39-5.5-1.17a.57.57 0 0 0-.26 0l-5.5 1.17a.62.62 0 0 0-.49.61v6.5c.28 8.1 12 8.11 12.25 0V18a.62.62 0 0 0-.5-.61Zm-.75 7.11c-.21 6.44-9.55 6.44-9.76 0v-6l4.88-1 4.88 1Z"/>
+  <path d="M24.17 23.15a.63.63 0 0 0-.88.89l1.06 1.06a.63.63 0 0 0 .88 0l2.48-2.48a.63.63 0 0 0-.88-.89l-2 2Z"/>
+  <path d="M31 5.38H5a.61.61 0 0 0-.62.62v24a.62.62 0 0 0 .62.62h14a.62.62 0 0 0 0-1.24h-6.38v-4.76H17a.62.62 0 0 0 0-1.24H5.62v-4.76H17a.62.62 0 0 0 0-1.24h-4.38v-4.76h17.76V15a.62.62 0 0 0 1.24 0V6a.61.61 0 0 0-.62-.62Zm-25.38 6V6.62h13.76v4.76Zm5.76 13.24v4.76H5.62v-4.76Zm0-7.24H5.62v-4.76h5.76Zm9.24-6V6.62h9.76v4.76Z"/></svg><text class="t" x="407" y="344">Implement</text><text class="s" x="407" y="380">fortinet.fortios</text><rect class="ring" x="392" y="287" width="156" height="106" rx="8"/></g><path class="wf-base" d="M545,340 H568"/><path class="wf-conn st" data-s="8" pathLength="1" d="M545,340 H568" marker-end="url(#arr-wf1)"/><g class="wf-node st" data-s="8"><rect class="box" x="570" y="290" width="150" height="100" rx="6"/><rect class="bar" x="570" y="290" width="150" height="4" rx="2"/><svg x="582" y="302" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="M28 4.38H11.84a.55.55 0 0 0-.28.15l-4 4a.55.55 0 0 0-.15.28.24.24 0 0 0 0 .08V31a.61.61 0 0 0 .62.62H28a.61.61 0 0 0 .62-.62V5a.61.61 0 0 0-.62-.62ZM11.38 6.51v1.87H9.51Zm16 23.87H8.62V9.62H12a.61.61 0 0 0 .62-.62V5.62h14.76Z"/>
+  <path d="M14 22.62h8a.61.61 0 0 0 .62-.62v-2.67a.62.62 0 0 0-1.24 0v2.05h-6.76v-6.76h4.71a.62.62 0 0 0 0-1.24H14a.61.61 0 0 0-.62.62v8a.61.61 0 0 0 .62.62Z"/>
+  <path d="M17.11 17.56c-.57-.58-1.47.32-.89.88l1.34 1.34a.63.63 0 0 0 .88 0l4-4c.58-.57-.32-1.47-.88-.89L18 18.45Z"/></svg><text class="t" x="582" y="344">Post-check</text><text class="s" x="582" y="380">Diff · lookup · live test</text><rect class="ring" x="567" y="287" width="156" height="106" rx="8"/></g><path class="wf-base" d="M720,340 H743"/><path class="wf-conn st" data-s="9" data-until="9" pathLength="1" d="M720,340 H743" marker-end="url(#arr-wf1)"/><g class="wf-end st is-ok" data-s="9" data-until="9"><rect class="box" x="745" y="290" width="150" height="100" rx="10"/><text class="et" x="820.0" y="337.0" text-anchor="middle">Close out</text><text class="et" x="820.0" y="353.0" text-anchor="middle">change ✓</text><rect class="ring" x="742" y="287" width="156" height="106" rx="12"/></g><path class="wf-base" d="M645,390 V408"/><path class="wf-conn st is-fail" data-s="10" pathLength="1" d="M645,390 V408" marker-end="url(#arrF-wf1)"/><text class="wf-lbl st is-fail" data-s="10" x="652" y="404">Fail</text><path class="wf-base" d="M470,390 V455 H568"/><path class="wf-conn st is-fail" data-s="10" pathLength="1" d="M470,390 V455 H568" marker-end="url(#arrF-wf1)"/><g class="wf-node st is-fail" data-s="10"><rect class="box" x="570" y="410" width="150" height="90" rx="6"/><svg x="582" y="422" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="M14 27.38H7a1.64 1.64 0 0 1-1.39-2.47l3.18-5.29.63 2.53a.63.63 0 0 0 1.22-.3l-1-4a.63.63 0 0 0-.52-.47h-.27l-4 1A.63.63 0 0 0 5 19.62h.15L7.69 19l-3.18 5.3A2.89 2.89 0 0 0 7 28.62h7a.62.62 0 0 0 0-1.24ZM22.68 13l-2.53-.64a.63.63 0 0 0-.3 1.22l4 1a.69.69 0 0 0 .47-.07.71.71 0 0 0 .29-.39l1-4a.63.63 0 0 0-1.22-.3l-.63 2.54-3.3-5.48a2.89 2.89 0 0 0-4.93 0l-4.07 6.77a.63.63 0 0 0 .22.86.62.62 0 0 0 .86-.22l4.06-6.74a1.63 1.63 0 0 1 2.79 0Zm8.79 11.27-4-6.59a.62.62 0 1 0-1.07.64l3.95 6.59A1.63 1.63 0 0 1 29 27.37h-7.52l1.94-1.94c.58-.56-.32-1.47-.89-.88l-3 3a.63.63 0 0 0 0 .88l3 3a.63.63 0 0 0 .89-.88l-1.94-1.94H29a2.89 2.89 0 0 0 2.47-4.34Z"/></svg><text class="t" x="582" y="464">Rollback</text><text class="s" x="582" y="490">Snapshot-based</text><rect class="ring" x="567" y="407" width="156" height="96" rx="8"/></g><path class="wf-base" d="M720,455 H743"/><path class="wf-conn st is-fail" data-s="10" pathLength="1" d="M720,455 H743" marker-end="url(#arrF-wf1)"/><g class="wf-end st is-warn" data-s="10"><rect class="box" x="745" y="410" width="150" height="90" rx="10"/><text class="et" x="820.0" y="452.0" text-anchor="middle">Close failed</text><text class="et" x="820.0" y="468.0" text-anchor="middle">change</text><rect class="ring" x="742" y="407" width="156" height="96" rx="12"/></g><rect class="wf-panel" x="932" y="4" width="300" height="512" rx="10"/><text class="wf-ph" x="950" y="36">Live state</text><text class="wf-ps" x="950" y="70">ServiceNow request</text><rect class="pill" data-pill="ritm" x="950" y="80" width="264" height="34" rx="17"/><text class="pill-t" data-pillt="ritm" x="1082" y="102" text-anchor="middle">—</text><text class="wf-ps" x="950" y="156">ServiceNow change</text><rect class="pill" data-pill="chg" x="950" y="166" width="264" height="34" rx="17"/><text class="pill-t" data-pillt="chg" x="1082" y="188" text-anchor="middle">—</text><text class="wf-ps" x="950" y="242">NetBox firewall rule</text><rect class="pill" data-pill="nb" x="950" y="252" width="264" height="34" rx="17"/><text class="pill-t" data-pillt="nb" x="1082" y="274" text-anchor="middle">—</text><text class="wf-ps" x="950" y="328">FortiGate app-web → db-prod</text><rect class="pill" data-pill="fgt" x="950" y="338" width="264" height="34" rx="17"/><text class="pill-t" data-pillt="fgt" x="1082" y="360" text-anchor="middle">—</text><text class="wf-ps" x="950" y="414">App status page</text><rect class="pill" data-pill="page" x="950" y="424" width="264" height="34" rx="17"/><text class="pill-t" data-pillt="page" x="1082" y="446" text-anchor="middle">—</text></svg></div>
+    <div class="wf-ctrl" data-wf="wf1">
+      <div class="wf-btns">
+        <button class="wf-btn" type="button" data-act="back" aria-label="Previous step">&#9664; Back</button>
+        <button class="wf-btn is-primary" type="button" data-act="next" aria-label="Next step">Next step &#9654;</button>
+        <button class="wf-btn" type="button" data-act="reset" aria-label="Reset animation">&#8635; Reset</button>
+        <span class="wf-count">Step <b>0</b> / 10</span>
+      </div>
+      <p class="wf-cap" aria-live="polite"></p>
+    </div>
+    <script type="application/json" class="wf-steps" data-wf="wf1">[{"cap": "Press <b>Next step</b> to walk through the workflow.", "state": {"ritm": ["\u2014", ""], "chg": ["\u2014", ""], "nb": ["\u2014", ""], "fgt": ["Denied (implicit deny)", "warn"], "page": ["DB not reachable", "warn"]}}, {"cap": "<b>Request.</b> The app team orders <b>Firewall Access Request</b>: app-web \u2192 db-prod, TCP 5432. No IPs, interfaces or policy IDs needed.", "state": {"ritm": ["Open", "progress"]}}, {"cap": "<b>Trigger.</b> Event-Driven Ansible sees the new request within seconds and launches <b>FW Change - E2E</b>.", "state": {"ritm": ["Work in progress", "progress"]}}, {"cap": "<b>Validate.</b> Schema and guardrails (no <span class=\"tag\">any</span>, no insecure ports, nothing wider than /24). Endpoints and firewall interfaces are resolved in <b>NetBox</b>. The intent is recorded as a planned Firewall Rule.", "state": {"nb": ["Planned", "progress"]}}, {"cap": "<b>Pre-checks.</b> FortiGate policy lookup: implicit deny. Live TCP test from app-web: blocked. A normal change is raised with this evidence and waits in <b>Assess</b>.", "state": {"chg": ["Assess \u00b7 awaiting approval", "progress"]}}, {"cap": "<b>Approve.</b> The network lead approves in AAP. AAP records the approval on the ServiceNow approval records, and the change model moves the change on.", "state": {"chg": ["Approved", "progress"]}}, {"cap": "<b>Snapshot.</b> The change moves to Implement. Managed policies are snapshotted and the full configuration backup is attached to the change.", "state": {"chg": ["Implement", "progress"]}}, {"cap": "<b>Implement.</b> Address objects, service and policy are created from the NetBox intent with the certified <span class=\"tag\">fortinet.fortios</span> collection.", "state": {"fgt": ["Allowed by policy AAP-RITM\u2026", "ok"]}}, {"cap": "<b>Post-check.</b> The diff against the snapshot contains only the new policy, the policy lookup matches it, and the live test connects. <b>The status page turns green.</b>", "state": {"page": ["DB reachable", "ok"], "chg": ["Review \u00b7 evidence attached", "progress"]}}, {"cap": "<b>Close out.</b> The NetBox rule becomes active, the change closes <i>successful</i> with evidence, and the request closes complete.", "state": {"ritm": ["Closed complete", "ok"], "chg": ["Closed \u00b7 successful", "ok"], "nb": ["Active", "ok"]}}, {"cap": "<b>What if a post-check fails?</b> The workflow takes the <b>Rollback</b> branch: AAP removes exactly what the change created, proves the deny is back, and closes the change <i>unsuccessful</i> with the reason.", "state": {"ritm": ["Closed incomplete", "warn"], "chg": ["Closed \u00b7 unsuccessful", "warn"], "nb": ["Decommissioned", ""], "fgt": ["Denied (restored)", "warn"], "page": ["DB not reachable", "warn"]}}]</script>
+  </div>
+  <div class="slide-footer"><svg class="rh-logo" viewBox="0 0 613 145" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Red Hat">
+<path fill="#e00" d="M127.47,83.49c12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42l-7.45-32.36c-1.72-7.12-3.23-10.35-15.73-16.6C124.89,8.69,103.76.5,97.51.5,91.69.5,90,8,83.06,8c-6.68,0-11.64-5.6-17.89-5.6-6,0-9.91,4.09-12.93,12.5,0,0-8.41,23.72-9.49,27.16A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33C22.27,52,.5,55,.5,74.22c0,31.48,74.59,70.28,133.65,70.28,45.28,0,56.7-20.48,56.7-36.65,0-12.72-11-27.16-30.83-35.78"/>
+<path fill="#151515" d="M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33l3.66-9.06A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45,12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42Z"/>
+<path fill="#151515" d="M579.74,92.8c0,11.89,7.15,17.67,20.19,17.67a52.11,52.11,0,0,0,11.89-1.68V95a24.84,24.84,0,0,1-7.68,1.16c-5.37,0-7.36-1.68-7.36-6.73V68.3h15.56V54.1H596.78v-18l-17,3.68V54.1H568.49V68.3h11.25Zm-53,.32c0-3.68,3.69-5.47,9.26-5.47a43.12,43.12,0,0,1,10.1,1.26v7.15a21.51,21.51,0,0,1-10.63,2.63c-5.46,0-8.73-2.1-8.73-5.57m5.2,17.56c6,0,10.84-1.26,15.36-4.31v3.37h16.82V74.08c0-13.56-9.14-21-24.39-21-8.52,0-16.94,2-26,6.1l6.1,12.52c6.52-2.74,12-4.42,16.83-4.42,7,0,10.62,2.73,10.62,8.31v2.73a49.53,49.53,0,0,0-12.62-1.58c-14.31,0-22.93,6-22.93,16.73,0,9.78,7.78,17.24,20.19,17.24m-92.44-.94h18.09V80.92h30.29v28.82H506V36.12H487.93V64.41H457.64V36.12H439.55ZM370.62,81.87c0-8,6.31-14.1,14.62-14.1A17.22,17.22,0,0,1,397,72.09V91.54A16.36,16.36,0,0,1,385.24,96c-8.2,0-14.62-6.1-14.62-14.09m26.61,27.87h16.83V32.44l-17,3.68V57.05a28.3,28.3,0,0,0-14.2-3.68c-16.19,0-28.92,12.51-28.92,28.5a28.25,28.25,0,0,0,28.4,28.6,25.12,25.12,0,0,0,14.93-4.83ZM320,67c5.36,0,9.88,3.47,11.67,8.83H308.47C310.15,70.3,314.36,67,320,67M291.33,82c0,16.2,13.25,28.82,30.28,28.82,9.36,0,16.2-2.53,23.25-8.42l-11.26-10c-2.63,2.74-6.52,4.21-11.14,4.21a14.39,14.39,0,0,1-13.68-8.83h39.65V83.55c0-17.67-11.88-30.39-28.08-30.39a28.57,28.57,0,0,0-29,28.81M262,51.58c6,0,9.36,3.78,9.36,8.31S268,68.2,262,68.2H244.11V51.58Zm-36,58.16h18.09V82.92h13.77l13.89,26.82H292l-16.2-29.45a22.27,22.27,0,0,0,13.88-20.72c0-13.25-10.41-23.45-26-23.45H226Z"/>
+</svg></div>
+  <div class="notes">Click Next step for each stage; the slide never moves on its own. Point at the live-state panel on the right: request, change, NetBox, FortiGate and status page change as each node runs. The last step shows the rollback branch.</div>
+</div>
+<div class="slide is-dark">
+  <div class="rh-ticks" aria-hidden="true"></div>
+  <div class="section-chip"><b>02</b> &nbsp;Demo 1 · Request to change</div>
+  <div class="slide-content" style="margin-top:20px">
+    <div class="show-grid">
+      <div class="show-hero">
+        <div class="play"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M5.61 32.62a.55.55 0 0 1-.31-.08A.61.61 0 0 1 5 32V4a.61.61 0 0 1 .31-.54.62.62 0 0 1 .62 0l24.78 14a.63.63 0 0 1 0 1.08l-24.78 14a.58.58 0 0 1-.32.08Zm.63-27.55v25.86L29.12 18Z"/></svg></div>
+        <h2>Live demo 1</h2>
+        <p>From a ServiceNow request to a validated, tested, closed firewall change.</p>
+        <div class="tabs">
+          <span><b>App status page:</b> red</span>
+          <span><b>ServiceNow:</b> Firewall Access Request</span>
+          <span><b>AAP:</b> Jobs view</span>
+          <span><b>NetBox:</b> Firewall Rules</span>
+          <span><b>FortiGate:</b> Firewall Policy</span>
+        </div>
+      </div>
+      <div class="show-col">
+        <h3>Run of show</h3>
+        <ol class="run">
+          <li>Order <b>Firewall Access Request</b>: <span class="tag">app-web</span> → <span class="tag">db-prod</span>, TCP 5432, with a justification</li>
+          <li>In AAP, <b>FW Change - E2E</b> starts by itself within about 10 seconds</li>
+          <li>Show the <b>planned</b> Firewall Rule in NetBox, linked to the IP objects</li>
+          <li>Open the change in ServiceNow: pre-check evidence, waiting in <b>Assess</b></li>
+          <li><b>Approve</b> "Network lead approval" in AAP</li>
+          <li>Watch Snapshot, Implement and Post-check. <b>The status page turns green.</b></li>
+          <li>Show the NetBox rule <b>active</b>, the change closed successful and the request closed</li>
+        </ol>
+      </div>
+      <div class="show-col">
+        <h3>Options and recovery</h3>
+        <ol class="run">
+          <li class="opt"><b>Guardrail:</b> order with source <span class="tag">any</span>. It is rejected with the reason; nothing changes</li>
+          <li class="opt"><b>Rollback:</b> add <span class="tag">demo_inject_failure: true</span> to <b>FW - Post-check</b> and order again</li>
+          <li class="opt"><b>Before the session:</b> run <b>Demo - Reset</b>, then the smoke test until it says <b>Demo ready</b></li>
+          <li class="opt"><b>Wake</b> the ServiceNow PDI first: it hibernates</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+  <div class="slide-footer"><svg class="rh-logo is-reverse" viewBox="0 0 613 145" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Red Hat">
+<path fill="#e00" d="M127.47,83.49c12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42l-7.45-32.36c-1.72-7.12-3.23-10.35-15.73-16.6C124.89,8.69,103.76.5,97.51.5,91.69.5,90,8,83.06,8c-6.68,0-11.64-5.6-17.89-5.6-6,0-9.91,4.09-12.93,12.5,0,0-8.41,23.72-9.49,27.16A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33C22.27,52,.5,55,.5,74.22c0,31.48,74.59,70.28,133.65,70.28,45.28,0,56.7-20.48,56.7-36.65,0-12.72-11-27.16-30.83-35.78"/>
+<path fill="#ffffff" d="M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33l3.66-9.06A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45,12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42Z"/>
+<path fill="#ffffff" d="M579.74,92.8c0,11.89,7.15,17.67,20.19,17.67a52.11,52.11,0,0,0,11.89-1.68V95a24.84,24.84,0,0,1-7.68,1.16c-5.37,0-7.36-1.68-7.36-6.73V68.3h15.56V54.1H596.78v-18l-17,3.68V54.1H568.49V68.3h11.25Zm-53,.32c0-3.68,3.69-5.47,9.26-5.47a43.12,43.12,0,0,1,10.1,1.26v7.15a21.51,21.51,0,0,1-10.63,2.63c-5.46,0-8.73-2.1-8.73-5.57m5.2,17.56c6,0,10.84-1.26,15.36-4.31v3.37h16.82V74.08c0-13.56-9.14-21-24.39-21-8.52,0-16.94,2-26,6.1l6.1,12.52c6.52-2.74,12-4.42,16.83-4.42,7,0,10.62,2.73,10.62,8.31v2.73a49.53,49.53,0,0,0-12.62-1.58c-14.31,0-22.93,6-22.93,16.73,0,9.78,7.78,17.24,20.19,17.24m-92.44-.94h18.09V80.92h30.29v28.82H506V36.12H487.93V64.41H457.64V36.12H439.55ZM370.62,81.87c0-8,6.31-14.1,14.62-14.1A17.22,17.22,0,0,1,397,72.09V91.54A16.36,16.36,0,0,1,385.24,96c-8.2,0-14.62-6.1-14.62-14.09m26.61,27.87h16.83V32.44l-17,3.68V57.05a28.3,28.3,0,0,0-14.2-3.68c-16.19,0-28.92,12.51-28.92,28.5a28.25,28.25,0,0,0,28.4,28.6,25.12,25.12,0,0,0,14.93-4.83ZM320,67c5.36,0,9.88,3.47,11.67,8.83H308.47C310.15,70.3,314.36,67,320,67M291.33,82c0,16.2,13.25,28.82,30.28,28.82,9.36,0,16.2-2.53,23.25-8.42l-11.26-10c-2.63,2.74-6.52,4.21-11.14,4.21a14.39,14.39,0,0,1-13.68-8.83h39.65V83.55c0-17.67-11.88-30.39-28.08-30.39a28.57,28.57,0,0,0-29,28.81M262,51.58c6,0,9.36,3.78,9.36,8.31S268,68.2,262,68.2H244.11V51.58Zm-36,58.16h18.09V82.92h13.77l13.89,26.82H292l-16.2-29.45a22.27,22.27,0,0,0,13.88-20.72c0-13.25-10.41-23.45-26-23.45H226Z"/>
+</svg></div>
+  <div class="notes">The requester never talks to the network team and never needs IPs or policy IDs. While the workflow runs, narrate each node and switch tabs: AAP, NetBox, ServiceNow, FortiGate. End on the green status page.</div>
+</div>
+<div class="slide">
+  <div class="rh-ticks" aria-hidden="true"></div>
+  <div class="section-chip"><b>02</b> &nbsp;Demo 1 · Request to change</div>
+  <h1 class="slide-title">What you just saw</h1>
+  <div class="title-accent"></div>
+  <div class="slide-content is-vcenter">
+    <div class="recap">
+      <div class="stop-card"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M31 4.38H5a.62.62 0 0 0-.62.62v6a.62.62 0 0 0 .62.62h8a.62.62 0 0 0 0-1.24H5.62V5.62h24.76v4.76H22a.62.62 0 0 0 0 1.24h9a.62.62 0 0 0 .62-.62V5a.62.62 0 0 0-.62-.62Zm-24.06 15H5.62v-4.76H13a.62.62 0 0 0 0-1.24H5a.62.62 0 0 0-.62.62v6a.62.62 0 0 0 .62.62h1.94a.62.62 0 0 0 0-1.24Zm24.06-6h-9a.62.62 0 0 0 0 1.24h9a.62.62 0 0 0 0-1.24Z"/>
+  <path d="m28.14 18.39-8.52-1.89v-6a2.12 2.12 0 0 0-4.24 0V21c-1.11-1.41-2.54-2.81-3.88-2.81a2.12 2.12 0 0 0-1.22 3.86 2.84 2.84 0 0 1 1.1 2C13 34.67 28.33 33.78 28.62 23v-4a.62.62 0 0 0-.48-.61ZM27.38 23c-.23 9.21-13.4 10-14.76.92A4.1 4.1 0 0 0 11 21.05a.87.87 0 0 1 .5-1.58c.89 0 2.49 1.55 4 3.87a.63.63 0 0 0 1.12-.34V10.5a.88.88 0 0 1 1.76 0V17a.62.62 0 0 0 .48.61l8.52 1.89Z"/></svg><p class="stop-number">Request</p><p class="stop-title">Self-service by name</p>
+        <p class="stop-desc">The requester asked for <b>app-web → db-prod</b>. No IPs, interfaces or policy IDs, no emails.</p></div>
+      <div class="stop-card"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="m29.13 6.73-11-2.34a.57.57 0 0 0-.26 0l-11 2.34a.61.61 0 0 0-.49.61V20a11.62 11.62 0 0 0 23.24 0V7.34a.61.61 0 0 0-.49-.61ZM18 5.64l10.38 2.2v5.61L7.62 17.86v-10Zm0 24.74A10.4 10.4 0 0 1 7.62 20v-.86l20.76-4.41V20A10.4 10.4 0 0 1 18 30.38Z"/></svg><p class="stop-number">Validate</p><p class="stop-title">Checked before anything changed</p>
+        <p class="stop-desc"><b>NetBox</b> resolved the endpoints and interfaces; <b>guardrails</b> blocked any, wide and insecure rules.</p></div>
+      <div class="stop-card"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M29.86 20.31a2.77 2.77 0 0 0-1.79-2.58 2.77 2.77 0 0 0-2.16-4.46h-4.33c1.67-2.42 3.09-6.63.43-8.48a2.64 2.64 0 0 0-2.36-.24 2.48 2.48 0 0 0-1.55 2.13c-.08.77 0 1.43-.74 1.8L11 13.05a10.07 10.07 0 0 0-4 4.49c-3 6.4 2 14.23 9.14 14.08h7.38a2.78 2.78 0 0 0 2.29-4.3 2.77 2.77 0 0 0 2-4.37 2.75 2.75 0 0 0 2.05-2.64ZM27.42 16a1.51 1.51 0 0 1-1.51 1.51h-7.33a1.51 1.51 0 0 1 0-3h7.33A1.51 1.51 0 0 1 27.42 16Zm-20 5.59a8.8 8.8 0 0 1 4.28-7.53L18 9.53c1.3-.78 1.19-1.74 1.3-2.71.25-2 2.82-1.24 2.85.47a8.12 8.12 0 0 1-2.29 6h-1.28a2.77 2.77 0 0 0-1.73 4.9 2.76 2.76 0 0 0 0 4.27 2.77 2.77 0 0 0 0 4.28 2.77 2.77 0 0 0-.58 3.65 8.77 8.77 0 0 1-8.88-8.77Zm16.16 8.75h-5a1.52 1.52 0 0 1 0-3h5a1.52 1.52 0 0 1-.03 3.03Zm2.07-4.28h-7a1.51 1.51 0 0 1 0-3h7a1.51 1.51 0 0 1-.03 3.03Zm1.47-4.27h-8.54a1.52 1.52 0 0 1 0-3h8.51a1.52 1.52 0 0 1 0 3.03Z"/></svg><p class="stop-number">Govern</p><p class="stop-title">One informed approval</p>
+        <p class="stop-desc">The network lead approved a change that already carried the <b>pre-check evidence</b>.</p></div>
+      <div class="stop-card"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M20 30.375H5.625V5.625h24.75V20a.625.625 0 0 0 1.25 0V5A.625.625 0 0 0 31 4.375H5A.625.625 0 0 0 4.375 5v26c0 .345.28.625.625.625h15a.625.625 0 0 0 0-1.25Z"/>
+  <path d="M15 9.375H9a.625.625 0 0 0 0 1.25h6a.625.625 0 0 0 0-1.25Zm12.58.385a.66.66 0 0 0-.14-.2.605.605 0 0 0-.2-.14.633.633 0 0 0-.68.14c-.06.06-.1.13-.14.2-.03.08-.04.16-.04.24 0 .17.06.33.18.44.12.12.28.19.44.19.08 0 .16-.02.24-.05.08-.03.15-.08.2-.14a.594.594 0 0 0 .14-.68ZM15 25.375H9a.625.625 0 0 0 0 1.25h6a.625.625 0 0 0 0-1.25Zm0-8H9a.625.625 0 0 0 0 1.25h6a.625.625 0 0 0 0-1.25Zm12.24.045a.657.657 0 0 0-.48 0 .67.67 0 0 0-.2.14c-.06.06-.1.13-.14.2-.03.08-.05.16-.05.24s.02.16.05.24c.04.07.08.14.14.2.12.12.28.19.44.19.16 0 .33-.07.44-.19.06-.06.11-.12.14-.2.03-.08.05-.16.05-.24s-.02-.16-.05-.24a.55.55 0 0 0-.14-.2.565.565 0 0 0-.2-.14Zm.26 4.955c-1.52 0-2.92.685-3.875 1.793V23a.625.625 0 0 0-1.25 0v3c0 .345.28.625.625.625h3a.625.625 0 0 0 0-1.25h-1.728a3.875 3.875 0 0 1 3.228-1.75c2.137 0 3.875 1.738 3.875 3.875s-1.738 3.875-3.875 3.875a3.883 3.883 0 0 1-3.655-2.583.624.624 0 1 0-1.179.416 5.135 5.135 0 0 0 4.834 3.417c2.826 0 5.125-2.299 5.125-5.125s-2.299-5.125-5.125-5.125Z"/></svg><p class="stop-number">Change safely</p><p class="stop-title">Snapshot, implement, prove</p>
+        <p class="stop-desc">Diff, policy lookup and a <b>live traffic test</b>. A failed check <b>rolls back</b> automatically.</p></div>
+    </div>
+    <div class="metric-strip recap-strip">
+      <div class="metric-item"><div class="value">1</div><div class="label">Catalog request to start it</div></div>
+      <div class="metric-item"><div class="value">1</div><div class="label">Human decision, with evidence attached</div></div>
+      <div class="metric-item"><div class="value">0</div><div class="label">CLI sessions or manual record updates</div></div>
+      <div class="metric-item"><div class="value">3</div><div class="label">Systems updated in step: ServiceNow, NetBox, FortiGate</div></div>
+    </div>
+  </div>
+  <div class="slide-footer"><svg class="rh-logo" viewBox="0 0 613 145" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Red Hat">
+<path fill="#e00" d="M127.47,83.49c12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42l-7.45-32.36c-1.72-7.12-3.23-10.35-15.73-16.6C124.89,8.69,103.76.5,97.51.5,91.69.5,90,8,83.06,8c-6.68,0-11.64-5.6-17.89-5.6-6,0-9.91,4.09-12.93,12.5,0,0-8.41,23.72-9.49,27.16A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33C22.27,52,.5,55,.5,74.22c0,31.48,74.59,70.28,133.65,70.28,45.28,0,56.7-20.48,56.7-36.65,0-12.72-11-27.16-30.83-35.78"/>
+<path fill="#151515" d="M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33l3.66-9.06A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45,12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42Z"/>
+<path fill="#151515" d="M579.74,92.8c0,11.89,7.15,17.67,20.19,17.67a52.11,52.11,0,0,0,11.89-1.68V95a24.84,24.84,0,0,1-7.68,1.16c-5.37,0-7.36-1.68-7.36-6.73V68.3h15.56V54.1H596.78v-18l-17,3.68V54.1H568.49V68.3h11.25Zm-53,.32c0-3.68,3.69-5.47,9.26-5.47a43.12,43.12,0,0,1,10.1,1.26v7.15a21.51,21.51,0,0,1-10.63,2.63c-5.46,0-8.73-2.1-8.73-5.57m5.2,17.56c6,0,10.84-1.26,15.36-4.31v3.37h16.82V74.08c0-13.56-9.14-21-24.39-21-8.52,0-16.94,2-26,6.1l6.1,12.52c6.52-2.74,12-4.42,16.83-4.42,7,0,10.62,2.73,10.62,8.31v2.73a49.53,49.53,0,0,0-12.62-1.58c-14.31,0-22.93,6-22.93,16.73,0,9.78,7.78,17.24,20.19,17.24m-92.44-.94h18.09V80.92h30.29v28.82H506V36.12H487.93V64.41H457.64V36.12H439.55ZM370.62,81.87c0-8,6.31-14.1,14.62-14.1A17.22,17.22,0,0,1,397,72.09V91.54A16.36,16.36,0,0,1,385.24,96c-8.2,0-14.62-6.1-14.62-14.09m26.61,27.87h16.83V32.44l-17,3.68V57.05a28.3,28.3,0,0,0-14.2-3.68c-16.19,0-28.92,12.51-28.92,28.5a28.25,28.25,0,0,0,28.4,28.6,25.12,25.12,0,0,0,14.93-4.83ZM320,67c5.36,0,9.88,3.47,11.67,8.83H308.47C310.15,70.3,314.36,67,320,67M291.33,82c0,16.2,13.25,28.82,30.28,28.82,9.36,0,16.2-2.53,23.25-8.42l-11.26-10c-2.63,2.74-6.52,4.21-11.14,4.21a14.39,14.39,0,0,1-13.68-8.83h39.65V83.55c0-17.67-11.88-30.39-28.08-30.39a28.57,28.57,0,0,0-29,28.81M262,51.58c6,0,9.36,3.78,9.36,8.31S268,68.2,262,68.2H244.11V51.58Zm-36,58.16h18.09V82.92h13.77l13.89,26.82H292l-16.2-29.45a22.27,22.27,0,0,0,13.88-20.72c0-13.25-10.41-23.45-26-23.45H226Z"/>
+</svg></div>
+  <div class="notes">Emphasise that the change record wrote itself: evidence before, approval, snapshot, implementation, post-check evidence and close-out, all as work notes. That is the audit trail auditors ask for.</div>
+</div>
+<div class="slide">
+  <div class="rh-ticks" aria-hidden="true"></div>
+  <div class="section-chip"><b>03</b> &nbsp;Demo 2 · Drift detection</div>
+  <h1 class="slide-title">What you're about to see</h1>
+  <div class="slide-content wf-wrap">
+    
+    <div class="wf-scenario"><span>Scenario: the policy from demo 1 is live. Someone widens it by hand on the FortiGate.</span></div>
+    <div class="wf-host"><svg class="wf wfs" id="wf2" viewBox="0 0 1240 520" role="img" aria-label="Workflow: manual FortiGate change, automation stitch webhook, EDA loop guard, detect drift against NetBox, open ServiceNow incident with the diff, restore intent from NetBox, verify and resolve."><defs><marker id="arr-wf2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4d4d4d"/></marker><marker id="arrF-wf2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f0561d"/></marker></defs><rect class="wf-zone" x="196" y="4" width="716" height="512" rx="10"/><text class="wf-zone-lbl" x="212" y="26">Ansible Automation Platform · EDA + FW Drift workflow</text><text class="wf-zone-lbl" x="14" y="106">FortiGate</text><g class="wf-node st is-ext" data-s="1"><rect class="box" x="14" y="120" width="160" height="100" rx="6"/><svg x="26" y="132" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="M21.32 17.8C27.8 14.41 25.42 4.39 18 4.38s-9.8 10-3.32 13.42A13.63 13.63 0 0 0 4.38 31a.61.61 0 0 0 .62.62h26a.61.61 0 0 0 .62-.62 13.63 13.63 0 0 0-10.3-13.2Zm-9.2-6.3c.25-7.76 11.51-7.76 11.76 0-.25 7.76-11.51 7.76-11.76 0ZM5.64 30.38c1.36-15.59 23.41-15.58 24.72 0Z"/></svg><text class="t" x="26" y="174">Manual change</text><text class="t" x="26" y="191">in the GUI</text><text class="s" x="26" y="210">admin: service → ALL</text><rect class="ring" x="11" y="117" width="166" height="106" rx="8"/></g><path class="wf-base" d="M94,220 V288"/><path class="wf-conn st" data-s="2" pathLength="1" d="M94,220 V288" marker-end="url(#arr-wf2)"/><g class="wf-node st is-ext" data-s="2"><rect class="box" x="14" y="290" width="160" height="100" rx="6"/><svg x="26" y="302" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="M27 23.375c-1.23 0-2.26.855-2.542 2H14a.625.625 0 0 0-.625.625c0 2.412-1.962 4.375-4.375 4.375S4.625 28.412 4.625 26a4.388 4.388 0 0 1 3.5-4.288.624.624 0 1 0-.25-1.225A5.642 5.642 0 0 0 3.375 26 5.631 5.631 0 0 0 9 31.625a5.632 5.632 0 0 0 5.588-5h9.87a2.625 2.625 0 0 0 2.542 2c1.447 0 2.625-1.178 2.625-2.625S28.447 23.375 27 23.375Zm0 4c-.758 0-1.375-.617-1.375-1.375s.617-1.375 1.375-1.375 1.375.617 1.375 1.375-.617 1.375-1.375 1.375Z"/>
+  <path d="M20.767 5.103a5.583 5.583 0 0 0-4.274-.522 5.586 5.586 0 0 0-3.39 2.652 5.586 5.586 0 0 0-.522 4.274c.345 1.243 1.106 2.286 2.138 3.03l-5.05 8.935a2.593 2.593 0 0 0-.67-.097c-1.446 0-2.624 1.178-2.624 2.625S7.553 28.625 9 28.625s2.625-1.178 2.625-2.625a2.61 2.61 0 0 0-.858-1.928l5.315-9.408.003-.003a.625.625 0 0 0-.237-.852c-1.018-.575-1.75-1.51-2.063-2.636s-.17-2.307.406-3.324c.574-1.018 1.51-1.75 2.636-2.064s2.307-.168 3.325.406a4.386 4.386 0 0 1 2.012 5.155.625.625 0 1 0 1.188.386 5.64 5.64 0 0 0-2.586-6.63ZM9 27.375c-.758 0-1.375-.617-1.375-1.375S8.242 24.625 9 24.625s1.375.617 1.375 1.375S9.758 27.375 9 27.375Z"/>
+  <path d="M31.919 23.271a5.631 5.631 0 0 0-7.092-2.46l-5.032-8.906c.508-.479.83-1.153.83-1.905 0-1.447-1.178-2.625-2.625-2.625S15.375 8.553 15.375 10s1.178 2.625 2.625 2.625c.246 0 .479-.045.704-.108l5.322 9.419c.013.022.038.032.053.052.043.06.09.11.148.15a.667.667 0 0 0 .1.05c.057.025.115.04.176.047.024.003.044.018.068.018.012 0 .023-.008.034-.01a.622.622 0 0 0 .273-.07 4.378 4.378 0 0 1 5.948 1.704 4.381 4.381 0 0 1-1.705 5.948 4.387 4.387 0 0 1-5.447-.981.625.625 0 1 0-.951.81 5.627 5.627 0 0 0 4.284 1.967 5.621 5.621 0 0 0 2.72-.702 5.633 5.633 0 0 0 2.192-7.647ZM16.625 10c0-.758.617-1.375 1.375-1.375s1.375.617 1.375 1.375-.617 1.375-1.375 1.375-1.375-.617-1.375-1.375Z"/></svg><text class="t" x="26" y="344">Automation</text><text class="t" x="26" y="361">stitch</text><text class="s" x="26" y="380">Config-change webhook</text><rect class="ring" x="11" y="287" width="166" height="106" rx="8"/></g><path class="wf-base" d="M174,340 H200 V170 H232"/><path class="wf-conn st" data-s="3" pathLength="1" d="M174,340 H200 V170 H232" marker-end="url(#arr-wf2)"/><g class="wf-dia st" data-s="3"><polygon class="box" points="290,122 346,170 290,218 234,170"/><text class="dt" x="290" y="166" text-anchor="middle">Changed</text><text class="dt" x="290" y="181" text-anchor="middle">by AAP?</text><polygon class="ring" points="290,116 352,170 290,224 228,170"/></g><path class="wf-base" d="M290,218 V288"/><path class="wf-conn st" data-s="3" pathLength="1" d="M290,218 V288" marker-end="url(#arr-wf2)"/><text class="wf-lbl st is-mute" data-s="3" x="298" y="262">Yes</text><g class="wf-end st is-neutral" data-s="3"><rect class="box" x="220" y="290" width="140" height="56" rx="28.0"/><text class="et" x="290.0" y="323.0" text-anchor="middle">Ignore (loop guard)</text><rect class="ring" x="217" y="287" width="146" height="62" rx="31.0"/></g><path class="wf-base" d="M346,170 H393"/><path class="wf-conn st" data-s="4" pathLength="1" d="M346,170 H393" marker-end="url(#arr-wf2)"/><text class="wf-lbl st" data-s="4" x="352" y="162">No</text><g class="wf-node st" data-s="4"><rect class="box" x="395" y="120" width="150" height="100" rx="6"/><rect class="bar" x="395" y="120" width="150" height="4" rx="2"/><svg x="407" y="132" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="M14.5 4.38A10.12 10.12 0 1 0 24.62 14.5 10.13 10.13 0 0 0 14.5 4.38Zm0 19a8.88 8.88 0 1 1 8.88-8.88 8.9 8.9 0 0 1-8.88 8.88Zm16.94 7.18-6-6c-.56-.58-1.46.32-.88.88l6 6a.62.62 0 0 0 .88-.88Z"/>
+  <path d="M14.5 7.38a7.12 7.12 0 0 0-7.12 7.12.62.62 0 1 0 1.24 0 5.89 5.89 0 0 1 5.88-5.88.62.62 0 0 0 0-1.24Zm8.5 15a.63.63 0 1 0 .62.62.62.62 0 0 0-.62-.62Z"/></svg><text class="t" x="407" y="174">Detect drift</text><text class="s" x="407" y="210">FortiGate vs NetBox</text><rect class="ring" x="392" y="117" width="156" height="106" rx="8"/></g><path class="wf-base" d="M545,170 H568"/><path class="wf-conn st" data-s="5" pathLength="1" d="M545,170 H568" marker-end="url(#arr-wf2)"/><g class="wf-node st" data-s="5"><rect class="box" x="570" y="120" width="150" height="100" rx="6"/><rect class="bar" x="570" y="120" width="150" height="4" rx="2"/><svg x="582" y="132" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="M17.38 16v6a.62.62 0 0 0 1.24 0v-6a.62.62 0 0 0-1.24 0Zm1.06 8.56a.62.62 0 0 0-.88.88c.56.56 1.44-.32.88-.88Z"/>
+  <path d="m32.54 30.08-14-24.78a.64.64 0 0 0-1.08 0l-14 24.78A.62.62 0 0 0 4 31h28a.62.62 0 0 0 .54-.92Zm-27.47-.32L18 6.88l12.93 22.88Z"/></svg><text class="t" x="582" y="174">Open</text><text class="t" x="582" y="191">incident</text><text class="s" x="582" y="210">Who, what + diff</text><rect class="ring" x="567" y="117" width="156" height="106" rx="8"/></g><path class="wf-base" d="M720,170 H743"/><path class="wf-conn st" data-s="6" pathLength="1" d="M720,170 H743" marker-end="url(#arr-wf2)"/><g class="wf-node st" data-s="6"><rect class="box" x="745" y="120" width="150" height="100" rx="6"/><rect class="bar" x="745" y="120" width="150" height="4" rx="2"/><svg x="757" y="132" width="24" height="24" viewBox="0 0 36 36" class="nico"><path d="M19.44 13.56c-.56-.58-1.46.32-.88.88l3 3a.62.62 0 0 0 .88-.88Z"/>
+  <path d="M31.61 10.05a.69.69 0 0 0-.17-.49l-2-2a.61.61 0 0 0-.88 0L23 13.12l-4.86-4.87 3.78-2.45 1.7 1.7-2.06 2.06a.62.62 0 0 0 .88.88l2.5-2.5a.61.61 0 0 0 0-.88l-2.5-2.5a.66.66 0 0 0-.73-.11c-.05 0-4.85 3.16-4.9 3.17a.66.66 0 0 0-.18.87s.69.72.75.77a6.61 6.61 0 0 0-1.58 7.06L5.06 27.06a2.74 2.74 0 0 0 3.88 3.88L19.68 20.2a6.29 6.29 0 0 0 5.89-.69l5.95-9.17a.75.75 0 0 0 .09-.29ZM19.79 18.9a.67.67 0 0 0-.7.13l-11 11a1.5 1.5 0 0 1-2.12-2.12l11-11a.65.65 0 0 0 .17-.34.74.74 0 0 0 0-.36 5.39 5.39 0 0 1 1.16-6.07l4.3 4.3a.61.61 0 0 0 .88 0L29 8.88l1.2 1.2-5.59 8.61a5.42 5.42 0 0 1-4.82.21Z"/>
+  <path d="M7 28.38a.63.63 0 1 0 .62.63.63.63 0 0 0-.62-.63Z"/></svg><text class="t" x="757" y="174">Restore</text><text class="t" x="757" y="191">intent</text><text class="s" x="757" y="210">From NetBox</text><rect class="ring" x="742" y="117" width="156" height="106" rx="8"/></g><path class="wf-base" d="M820,220 V288"/><path class="wf-conn st" data-s="7" pathLength="1" d="M820,220 V288" marker-end="url(#arr-wf2)"/><g class="wf-end st is-ok" data-s="7"><rect class="box" x="745" y="290" width="150" height="100" rx="10"/><text class="et" x="820.0" y="337.0" text-anchor="middle">Verified ✓</text><text class="et" x="820.0" y="353.0" text-anchor="middle">incident resolved</text><rect class="ring" x="742" y="287" width="156" height="106" rx="12"/></g><g class="st" data-s="4"><rect class="wf-code" x="395" y="290" width="325" height="150" rx="6"/><text class="wf-code-h" x="410" y="314">Diff · intended (NetBox) vs running (FortiGate)</text><text class="wf-code-t" x="410" y="342">  "name": "AAP-RITM0010010",</text><text class="wf-code-t is-del" x="410" y="364">- "service": "TCP-5432",</text><text class="wf-code-t is-add" x="410" y="386">+ "service": "ALL",</text><text class="wf-code-t" x="410" y="408">  "srcaddr": "NB-app-web",</text><text class="wf-code-t" x="410" y="430">  "dstaddr": "NB-db-prod"</text></g><rect class="wf-panel" x="932" y="4" width="300" height="512" rx="10"/><text class="wf-ph" x="950" y="36">Live state</text><text class="wf-ps" x="950" y="70">FortiGate policy service</text><rect class="pill" data-pill="fgt" x="950" y="80" width="264" height="34" rx="17"/><text class="pill-t" data-pillt="fgt" x="1082" y="102" text-anchor="middle">—</text><text class="wf-ps" x="950" y="156">NetBox (source of truth)</text><rect class="pill" data-pill="nb" x="950" y="166" width="264" height="34" rx="17"/><text class="pill-t" data-pillt="nb" x="1082" y="188" text-anchor="middle">—</text><text class="wf-ps" x="950" y="242">Changed by</text><rect class="pill" data-pill="who" x="950" y="252" width="264" height="34" rx="17"/><text class="pill-t" data-pillt="who" x="1082" y="274" text-anchor="middle">—</text><text class="wf-ps" x="950" y="328">ServiceNow incident</text><rect class="pill" data-pill="inc" x="950" y="338" width="264" height="34" rx="17"/><text class="pill-t" data-pillt="inc" x="1082" y="360" text-anchor="middle">—</text><text class="wf-ps" x="950" y="414">App status page</text><rect class="pill" data-pill="page" x="950" y="424" width="264" height="34" rx="17"/><text class="pill-t" data-pillt="page" x="1082" y="446" text-anchor="middle">—</text></svg></div>
+    <div class="wf-ctrl" data-wf="wf2">
+      <div class="wf-btns">
+        <button class="wf-btn" type="button" data-act="back" aria-label="Previous step">&#9664; Back</button>
+        <button class="wf-btn is-primary" type="button" data-act="next" aria-label="Next step">Next step &#9654;</button>
+        <button class="wf-btn" type="button" data-act="reset" aria-label="Reset animation">&#8635; Reset</button>
+        <span class="wf-count">Step <b>0</b> / 7</span>
+      </div>
+      <p class="wf-cap" aria-live="polite"></p>
+    </div>
+    <script type="application/json" class="wf-steps" data-wf="wf2">[{"cap": "Press <b>Next step</b> to walk through drift detection.", "state": {"fgt": ["TCP-5432", "ok"], "nb": ["Active \u00b7 TCP-5432", "ok"], "who": ["\u2014", ""], "inc": ["\u2014", ""], "page": ["DB reachable", "ok"]}}, {"cap": "<b>Friday night.</b> Someone \"just quickly\" edits policy AAP-RITM\u2026 in the FortiGate GUI and sets Service to <span class=\"tag\">ALL</span>.", "state": {"fgt": ["ALL \u00b7 drift", "warn"], "who": ["admin (GUI / SSH)", "warn"]}}, {"cap": "<b>Real time.</b> A FortiGate automation stitch fires on the config-change log and posts it to the EDA event stream, about a second later.", "state": {}}, {"cap": "<b>Loop guard.</b> Changes made by AAP's own API user are ignored, so remediation never triggers itself. This one came from <b>admin</b>, so EDA launches <b>FW Drift - Detect &amp; Remediate</b>.", "state": {}}, {"cap": "<b>Detect.</b> The running FortiGate policies are compared with the active NetBox Firewall Rules. The diff shows exactly what changed.", "state": {}}, {"cap": "<b>Explain.</b> A ServiceNow incident is opened with who changed what, and the diff.", "state": {"inc": ["New \u00b7 diff attached", "progress"]}}, {"cap": "<b>Correct.</b> The intended state is restored from NetBox with the certified <span class=\"tag\">fortinet.fortios</span> collection.", "state": {"fgt": ["TCP-5432 \u00b7 restored", "ok"]}}, {"cap": "<b>Verify.</b> A re-check shows no drift and the incident is resolved. Under a minute, end to end. <b>NetBox stays the source of truth.</b>", "state": {"inc": ["Resolved", "ok"]}}]</script>
+  </div>
+  <div class="slide-footer"><svg class="rh-logo" viewBox="0 0 613 145" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Red Hat">
+<path fill="#e00" d="M127.47,83.49c12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42l-7.45-32.36c-1.72-7.12-3.23-10.35-15.73-16.6C124.89,8.69,103.76.5,97.51.5,91.69.5,90,8,83.06,8c-6.68,0-11.64-5.6-17.89-5.6-6,0-9.91,4.09-12.93,12.5,0,0-8.41,23.72-9.49,27.16A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33C22.27,52,.5,55,.5,74.22c0,31.48,74.59,70.28,133.65,70.28,45.28,0,56.7-20.48,56.7-36.65,0-12.72-11-27.16-30.83-35.78"/>
+<path fill="#151515" d="M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33l3.66-9.06A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45,12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42Z"/>
+<path fill="#151515" d="M579.74,92.8c0,11.89,7.15,17.67,20.19,17.67a52.11,52.11,0,0,0,11.89-1.68V95a24.84,24.84,0,0,1-7.68,1.16c-5.37,0-7.36-1.68-7.36-6.73V68.3h15.56V54.1H596.78v-18l-17,3.68V54.1H568.49V68.3h11.25Zm-53,.32c0-3.68,3.69-5.47,9.26-5.47a43.12,43.12,0,0,1,10.1,1.26v7.15a21.51,21.51,0,0,1-10.63,2.63c-5.46,0-8.73-2.1-8.73-5.57m5.2,17.56c6,0,10.84-1.26,15.36-4.31v3.37h16.82V74.08c0-13.56-9.14-21-24.39-21-8.52,0-16.94,2-26,6.1l6.1,12.52c6.52-2.74,12-4.42,16.83-4.42,7,0,10.62,2.73,10.62,8.31v2.73a49.53,49.53,0,0,0-12.62-1.58c-14.31,0-22.93,6-22.93,16.73,0,9.78,7.78,17.24,20.19,17.24m-92.44-.94h18.09V80.92h30.29v28.82H506V36.12H487.93V64.41H457.64V36.12H439.55ZM370.62,81.87c0-8,6.31-14.1,14.62-14.1A17.22,17.22,0,0,1,397,72.09V91.54A16.36,16.36,0,0,1,385.24,96c-8.2,0-14.62-6.1-14.62-14.09m26.61,27.87h16.83V32.44l-17,3.68V57.05a28.3,28.3,0,0,0-14.2-3.68c-16.19,0-28.92,12.51-28.92,28.5a28.25,28.25,0,0,0,28.4,28.6,25.12,25.12,0,0,0,14.93-4.83ZM320,67c5.36,0,9.88,3.47,11.67,8.83H308.47C310.15,70.3,314.36,67,320,67M291.33,82c0,16.2,13.25,28.82,30.28,28.82,9.36,0,16.2-2.53,23.25-8.42l-11.26-10c-2.63,2.74-6.52,4.21-11.14,4.21a14.39,14.39,0,0,1-13.68-8.83h39.65V83.55c0-17.67-11.88-30.39-28.08-30.39a28.57,28.57,0,0,0-29,28.81M262,51.58c6,0,9.36,3.78,9.36,8.31S268,68.2,262,68.2H244.11V51.58Zm-36,58.16h18.09V82.92h13.77l13.89,26.82H292l-16.2-29.45a22.27,22.27,0,0,0,13.88-20.72c0-13.25-10.41-23.45-26-23.45H226Z"/>
+</svg></div>
+  <div class="notes">Click Next step for each stage. Call out the loop guard: AAP's own changes generate the same FortiGate events, and they are deliberately ignored, otherwise remediation would trigger itself.</div>
+</div>
+<div class="slide is-dark">
+  <div class="rh-ticks" aria-hidden="true"></div>
+  <div class="section-chip"><b>03</b> &nbsp;Demo 2 · Drift detection</div>
+  <div class="slide-content" style="margin-top:20px">
+    <div class="show-grid">
+      <div class="show-hero">
+        <div class="play"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M5.61 32.62a.55.55 0 0 1-.31-.08A.61.61 0 0 1 5 32V4a.61.61 0 0 1 .31-.54.62.62 0 0 1 .62 0l24.78 14a.63.63 0 0 1 0 1.08l-24.78 14a.58.58 0 0 1-.32.08Zm.63-27.55v25.86L29.12 18Z"/></svg></div>
+        <h2>Live demo 2</h2>
+        <p>A manual change on the firewall, detected and corrected in under a minute.</p>
+        <div class="tabs">
+          <span><b>FortiGate:</b> Firewall Policy</span>
+          <span><b>AAP:</b> Jobs view</span>
+          <span><b>ServiceNow:</b> Incidents</span>
+          <span><b>App status page:</b> green</span>
+        </div>
+      </div>
+      <div class="show-col">
+        <h3>Run of show</h3>
+        <ol class="run">
+          <li>"Friday night, someone just quickly fixes something by hand"</li>
+          <li>In the FortiGate GUI, edit policy <span class="tag">AAP-RITM…</span> and set Service to <b>ALL</b></li>
+          <li>In AAP, <b>FW Drift - Detect &amp; Remediate</b> starts within seconds</li>
+          <li>Open the ServiceNow <b>incident</b>: who changed it, and the diff <span class="tag">- TCP-5432</span> <span class="tag">+ ALL</span></li>
+          <li>Refresh the FortiGate policy: <b>back to TCP-5432</b></li>
+          <li>The incident is <b>resolved</b>. NetBox never changed</li>
+        </ol>
+      </div>
+      <div class="show-col">
+        <h3>Talking points</h3>
+        <ol class="run">
+          <li class="opt"><b>Real time:</b> FortiGate automation stitch → EDA event stream, about a second</li>
+          <li class="opt"><b>Loop guard:</b> AAP's own changes are ignored, so no remediation loops</li>
+          <li class="opt"><b>Fallback:</b> the same workflow can run on a schedule if a webhook can't reach AAP</li>
+          <li class="opt"><b>Permanent changes</b> go through the catalog request, not the GUI</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+  <div class="slide-footer"><svg class="rh-logo is-reverse" viewBox="0 0 613 145" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Red Hat">
+<path fill="#e00" d="M127.47,83.49c12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42l-7.45-32.36c-1.72-7.12-3.23-10.35-15.73-16.6C124.89,8.69,103.76.5,97.51.5,91.69.5,90,8,83.06,8c-6.68,0-11.64-5.6-17.89-5.6-6,0-9.91,4.09-12.93,12.5,0,0-8.41,23.72-9.49,27.16A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33C22.27,52,.5,55,.5,74.22c0,31.48,74.59,70.28,133.65,70.28,45.28,0,56.7-20.48,56.7-36.65,0-12.72-11-27.16-30.83-35.78"/>
+<path fill="#ffffff" d="M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33l3.66-9.06A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45,12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42Z"/>
+<path fill="#ffffff" d="M579.74,92.8c0,11.89,7.15,17.67,20.19,17.67a52.11,52.11,0,0,0,11.89-1.68V95a24.84,24.84,0,0,1-7.68,1.16c-5.37,0-7.36-1.68-7.36-6.73V68.3h15.56V54.1H596.78v-18l-17,3.68V54.1H568.49V68.3h11.25Zm-53,.32c0-3.68,3.69-5.47,9.26-5.47a43.12,43.12,0,0,1,10.1,1.26v7.15a21.51,21.51,0,0,1-10.63,2.63c-5.46,0-8.73-2.1-8.73-5.57m5.2,17.56c6,0,10.84-1.26,15.36-4.31v3.37h16.82V74.08c0-13.56-9.14-21-24.39-21-8.52,0-16.94,2-26,6.1l6.1,12.52c6.52-2.74,12-4.42,16.83-4.42,7,0,10.62,2.73,10.62,8.31v2.73a49.53,49.53,0,0,0-12.62-1.58c-14.31,0-22.93,6-22.93,16.73,0,9.78,7.78,17.24,20.19,17.24m-92.44-.94h18.09V80.92h30.29v28.82H506V36.12H487.93V64.41H457.64V36.12H439.55ZM370.62,81.87c0-8,6.31-14.1,14.62-14.1A17.22,17.22,0,0,1,397,72.09V91.54A16.36,16.36,0,0,1,385.24,96c-8.2,0-14.62-6.1-14.62-14.09m26.61,27.87h16.83V32.44l-17,3.68V57.05a28.3,28.3,0,0,0-14.2-3.68c-16.19,0-28.92,12.51-28.92,28.5a28.25,28.25,0,0,0,28.4,28.6,25.12,25.12,0,0,0,14.93-4.83ZM320,67c5.36,0,9.88,3.47,11.67,8.83H308.47C310.15,70.3,314.36,67,320,67M291.33,82c0,16.2,13.25,28.82,30.28,28.82,9.36,0,16.2-2.53,23.25-8.42l-11.26-10c-2.63,2.74-6.52,4.21-11.14,4.21a14.39,14.39,0,0,1-13.68-8.83h39.65V83.55c0-17.67-11.88-30.39-28.08-30.39a28.57,28.57,0,0,0-29,28.81M262,51.58c6,0,9.36,3.78,9.36,8.31S268,68.2,262,68.2H244.11V51.58Zm-36,58.16h18.09V82.92h13.77l13.89,26.82H292l-16.2-29.45a22.27,22.27,0,0,0,13.88-20.72c0-13.25-10.41-23.45-26-23.45H226Z"/>
+</svg></div>
+  <div class="notes">Keep the status page visible: it stays green throughout, because the intended access is unchanged. Only the unapproved widening is reverted.</div>
+</div>
+<div class="slide">
+  <div class="rh-ticks" aria-hidden="true"></div>
+  <div class="section-chip"><b>03</b> &nbsp;Demo 2 · Drift detection</div>
+  <h1 class="slide-title">What you just saw</h1>
+  <div class="title-accent"></div>
+  <div class="slide-content is-vcenter">
+    <div class="recap">
+      <div class="stop-card"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M27 23.375c-1.23 0-2.26.855-2.542 2H14a.625.625 0 0 0-.625.625c0 2.412-1.962 4.375-4.375 4.375S4.625 28.412 4.625 26a4.388 4.388 0 0 1 3.5-4.288.624.624 0 1 0-.25-1.225A5.642 5.642 0 0 0 3.375 26 5.631 5.631 0 0 0 9 31.625a5.632 5.632 0 0 0 5.588-5h9.87a2.625 2.625 0 0 0 2.542 2c1.447 0 2.625-1.178 2.625-2.625S28.447 23.375 27 23.375Zm0 4c-.758 0-1.375-.617-1.375-1.375s.617-1.375 1.375-1.375 1.375.617 1.375 1.375-.617 1.375-1.375 1.375Z"/>
+  <path d="M20.767 5.103a5.583 5.583 0 0 0-4.274-.522 5.586 5.586 0 0 0-3.39 2.652 5.586 5.586 0 0 0-.522 4.274c.345 1.243 1.106 2.286 2.138 3.03l-5.05 8.935a2.593 2.593 0 0 0-.67-.097c-1.446 0-2.624 1.178-2.624 2.625S7.553 28.625 9 28.625s2.625-1.178 2.625-2.625a2.61 2.61 0 0 0-.858-1.928l5.315-9.408.003-.003a.625.625 0 0 0-.237-.852c-1.018-.575-1.75-1.51-2.063-2.636s-.17-2.307.406-3.324c.574-1.018 1.51-1.75 2.636-2.064s2.307-.168 3.325.406a4.386 4.386 0 0 1 2.012 5.155.625.625 0 1 0 1.188.386 5.64 5.64 0 0 0-2.586-6.63ZM9 27.375c-.758 0-1.375-.617-1.375-1.375S8.242 24.625 9 24.625s1.375.617 1.375 1.375S9.758 27.375 9 27.375Z"/>
+  <path d="M31.919 23.271a5.631 5.631 0 0 0-7.092-2.46l-5.032-8.906c.508-.479.83-1.153.83-1.905 0-1.447-1.178-2.625-2.625-2.625S15.375 8.553 15.375 10s1.178 2.625 2.625 2.625c.246 0 .479-.045.704-.108l5.322 9.419c.013.022.038.032.053.052.043.06.09.11.148.15a.667.667 0 0 0 .1.05c.057.025.115.04.176.047.024.003.044.018.068.018.012 0 .023-.008.034-.01a.622.622 0 0 0 .273-.07 4.378 4.378 0 0 1 5.948 1.704 4.381 4.381 0 0 1-1.705 5.948 4.387 4.387 0 0 1-5.447-.981.625.625 0 1 0-.951.81 5.627 5.627 0 0 0 4.284 1.967 5.621 5.621 0 0 0 2.72-.702 5.633 5.633 0 0 0 2.192-7.647ZM16.625 10c0-.758.617-1.375 1.375-1.375s1.375.617 1.375 1.375-.617 1.375-1.375 1.375-1.375-.617-1.375-1.375Z"/></svg><p class="stop-number">Detect</p><p class="stop-title">In real time, not at audit time</p>
+        <p class="stop-desc">The FortiGate told EDA about the change <b>about a second</b> after it happened.</p></div>
+      <div class="stop-card"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M17.38 16v6a.62.62 0 0 0 1.24 0v-6a.62.62 0 0 0-1.24 0Zm1.06 8.56a.62.62 0 0 0-.88.88c.56.56 1.44-.32.88-.88Z"/>
+  <path d="m32.54 30.08-14-24.78a.64.64 0 0 0-1.08 0l-14 24.78A.62.62 0 0 0 4 31h28a.62.62 0 0 0 .54-.92Zm-27.47-.32L18 6.88l12.93 22.88Z"/></svg><p class="stop-number">Explain</p><p class="stop-title">An incident with the facts</p>
+        <p class="stop-desc">ServiceNow got <b>who changed what</b>, and the <b>diff</b> against NetBox.</p></div>
+      <div class="stop-card"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M19.44 13.56c-.56-.58-1.46.32-.88.88l3 3a.62.62 0 0 0 .88-.88Z"/>
+  <path d="M31.61 10.05a.69.69 0 0 0-.17-.49l-2-2a.61.61 0 0 0-.88 0L23 13.12l-4.86-4.87 3.78-2.45 1.7 1.7-2.06 2.06a.62.62 0 0 0 .88.88l2.5-2.5a.61.61 0 0 0 0-.88l-2.5-2.5a.66.66 0 0 0-.73-.11c-.05 0-4.85 3.16-4.9 3.17a.66.66 0 0 0-.18.87s.69.72.75.77a6.61 6.61 0 0 0-1.58 7.06L5.06 27.06a2.74 2.74 0 0 0 3.88 3.88L19.68 20.2a6.29 6.29 0 0 0 5.89-.69l5.95-9.17a.75.75 0 0 0 .09-.29ZM19.79 18.9a.67.67 0 0 0-.7.13l-11 11a1.5 1.5 0 0 1-2.12-2.12l11-11a.65.65 0 0 0 .17-.34.74.74 0 0 0 0-.36 5.39 5.39 0 0 1 1.16-6.07l4.3 4.3a.61.61 0 0 0 .88 0L29 8.88l1.2 1.2-5.59 8.61a5.42 5.42 0 0 1-4.82.21Z"/>
+  <path d="M7 28.38a.63.63 0 1 0 .62.63.63.63 0 0 0-.62-.63Z"/></svg><p class="stop-number">Correct</p><p class="stop-title">Restored and verified</p>
+        <p class="stop-desc">The intended policy came back from <b>NetBox</b>, and a re-check proved <b>no drift</b> remained.</p></div>
+      <div class="stop-card"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M16.62 12.5a4.12 4.12 0 1 0-4.12 4.12 4.13 4.13 0 0 0 4.12-4.12Zm-4.12 2.88a2.88 2.88 0 1 1 2.88-2.88 2.88 2.88 0 0 1-2.88 2.88Zm5 4a4.12 4.12 0 1 0 4.12 4.12 4.13 4.13 0 0 0-4.12-4.12Zm0 7a2.88 2.88 0 1 1 2.88-2.88 2.88 2.88 0 0 1-2.88 2.88ZM31.62 12.5a4.12 4.12 0 1 0-4.12 4.12 4.13 4.13 0 0 0 4.12-4.12Zm-4.12 2.88a2.88 2.88 0 1 1 2.88-2.88 2.88 2.88 0 0 1-2.88 2.88ZM5 8.38a.61.61 0 0 0-.62.62v7a.62.62 0 0 0 1.24 0V9A.61.61 0 0 0 5 8.38Zm0 11a.61.61 0 0 0-.62.62v7a.62.62 0 0 0 1.24 0v-7a.61.61 0 0 0-.62-.62Zm5 0a.61.61 0 0 0-.62.62v7a.62.62 0 0 0 1.24 0v-7a.61.61 0 0 0-.62-.62Zm15 0a.61.61 0 0 0-.62.62v7a.62.62 0 0 0 1.24 0v-7a.61.61 0 0 0-.62-.62Zm5 0a.61.61 0 0 0-.62.62v7a.62.62 0 0 0 1.24 0v-7a.61.61 0 0 0-.62-.62Zm-10-2.76a.61.61 0 0 0 .62-.62V9a.62.62 0 0 0-1.24 0v7a.61.61 0 0 0 .62.62Z"/></svg><p class="stop-number">Trust</p><p class="stop-title">One source of truth</p>
+        <p class="stop-desc">NetBox defines the intent. A <b>loop guard</b> keeps AAP from reacting to its own changes.</p></div>
+    </div>
+    <div class="metric-strip recap-strip">
+      <div class="metric-item"><div class="value">~1s</div><div class="label">From the FortiGate change to EDA</div></div>
+      <div class="metric-item"><div class="value">&lt;1 min</div><div class="label">To detect, record, restore and verify</div></div>
+      <div class="metric-item"><div class="value">0</div><div class="label">Manual steps to correct it</div></div>
+      <div class="metric-item"><div class="value">1</div><div class="label">Source of truth: NetBox</div></div>
+    </div>
+  </div>
+  <div class="slide-footer"><svg class="rh-logo" viewBox="0 0 613 145" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Red Hat">
+<path fill="#e00" d="M127.47,83.49c12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42l-7.45-32.36c-1.72-7.12-3.23-10.35-15.73-16.6C124.89,8.69,103.76.5,97.51.5,91.69.5,90,8,83.06,8c-6.68,0-11.64-5.6-17.89-5.6-6,0-9.91,4.09-12.93,12.5,0,0-8.41,23.72-9.49,27.16A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33C22.27,52,.5,55,.5,74.22c0,31.48,74.59,70.28,133.65,70.28,45.28,0,56.7-20.48,56.7-36.65,0-12.72-11-27.16-30.83-35.78"/>
+<path fill="#151515" d="M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33l3.66-9.06A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45,12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42Z"/>
+<path fill="#151515" d="M579.74,92.8c0,11.89,7.15,17.67,20.19,17.67a52.11,52.11,0,0,0,11.89-1.68V95a24.84,24.84,0,0,1-7.68,1.16c-5.37,0-7.36-1.68-7.36-6.73V68.3h15.56V54.1H596.78v-18l-17,3.68V54.1H568.49V68.3h11.25Zm-53,.32c0-3.68,3.69-5.47,9.26-5.47a43.12,43.12,0,0,1,10.1,1.26v7.15a21.51,21.51,0,0,1-10.63,2.63c-5.46,0-8.73-2.1-8.73-5.57m5.2,17.56c6,0,10.84-1.26,15.36-4.31v3.37h16.82V74.08c0-13.56-9.14-21-24.39-21-8.52,0-16.94,2-26,6.1l6.1,12.52c6.52-2.74,12-4.42,16.83-4.42,7,0,10.62,2.73,10.62,8.31v2.73a49.53,49.53,0,0,0-12.62-1.58c-14.31,0-22.93,6-22.93,16.73,0,9.78,7.78,17.24,20.19,17.24m-92.44-.94h18.09V80.92h30.29v28.82H506V36.12H487.93V64.41H457.64V36.12H439.55ZM370.62,81.87c0-8,6.31-14.1,14.62-14.1A17.22,17.22,0,0,1,397,72.09V91.54A16.36,16.36,0,0,1,385.24,96c-8.2,0-14.62-6.1-14.62-14.09m26.61,27.87h16.83V32.44l-17,3.68V57.05a28.3,28.3,0,0,0-14.2-3.68c-16.19,0-28.92,12.51-28.92,28.5a28.25,28.25,0,0,0,28.4,28.6,25.12,25.12,0,0,0,14.93-4.83ZM320,67c5.36,0,9.88,3.47,11.67,8.83H308.47C310.15,70.3,314.36,67,320,67M291.33,82c0,16.2,13.25,28.82,30.28,28.82,9.36,0,16.2-2.53,23.25-8.42l-11.26-10c-2.63,2.74-6.52,4.21-11.14,4.21a14.39,14.39,0,0,1-13.68-8.83h39.65V83.55c0-17.67-11.88-30.39-28.08-30.39a28.57,28.57,0,0,0-29,28.81M262,51.58c6,0,9.36,3.78,9.36,8.31S268,68.2,262,68.2H244.11V51.58Zm-36,58.16h18.09V82.92h13.77l13.89,26.82H292l-16.2-29.45a22.27,22.27,0,0,0,13.88-20.72c0-13.25-10.41-23.45-26-23.45H226Z"/>
+</svg></div>
+  <div class="notes">This is the shift from "hope nobody touches it" to "the firewall is kept honest automatically". The same pattern applies to F5 and switches.</div>
+</div>
+<div class="slide">
+  <div class="rh-ticks" aria-hidden="true"></div>
+  <div class="section-chip"><b>04</b> &nbsp;Next</div>
+  <h1 class="slide-title">Same pattern, the rest of your network</h1>
+  <div class="title-accent"></div>
+  <div class="slide-content is-vcenter">
+    <div class="pillar-grid">
+      <div class="pillar-card"><div class="pillar-icon"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M27 18.62a.62.62 0 1 0-.62-.62.61.61 0 0 0 .62.62Z"/>
+  <path d="M31 12.38H5a.61.61 0 0 0-.62.62v10a.61.61 0 0 0 .62.62h26a.61.61 0 0 0 .62-.62V13a.61.61 0 0 0-.62-.62Zm-.62 10H5.62v-8.76h24.76Z"/>
+  <path d="M9 20.62a.61.61 0 0 0 .62-.62v-4a.62.62 0 0 0-1.24 0v4a.61.61 0 0 0 .62.62Zm3 0a.61.61 0 0 0 .62-.62v-4a.62.62 0 0 0-1.24 0v4a.61.61 0 0 0 .62.62Zm3 0a.61.61 0 0 0 .62-.62v-4a.62.62 0 0 0-1.24 0v4a.61.61 0 0 0 .62.62Zm3 0a.61.61 0 0 0 .62-.62v-4a.62.62 0 0 0-1.24 0v4a.61.61 0 0 0 .62.62Z"/></svg></div><div class="pillar-title">F5 BIG-IP</div>
+        <div class="pillar-desc">Publish the app through a virtual server and pool in the same change workflow.</div></div>
+      <div class="pillar-card"><div class="pillar-icon"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M20.685 27.292a.625.625 0 0 0-.625.625v3.295a12.817 12.817 0 0 1-3.937.021v-3.27a.625.625 0 0 0-.474-.606 9.571 9.571 0 0 1-2.475-1 .625.625 0 0 0-.755.1l-2.33 2.328a13.352 13.352 0 0 1-2.793-2.774l2.317-2.317a.625.625 0 0 0 .095-.762 9.581 9.581 0 0 1-1.043-2.495.625.625 0 0 0-.605-.468H4.777c-.102-.673-.152-1.322-.152-1.969s.05-1.296.152-1.969H8.06a.625.625 0 0 0 .605-.468 9.58 9.58 0 0 1 1.043-2.496.626.626 0 0 0-.095-.762L7.296 9.989a13.352 13.352 0 0 1 2.794-2.774l2.33 2.329c.2.2.51.241.754.099a9.571 9.571 0 0 1 2.475-1 .625.625 0 0 0 .474-.607v-3.27c1.374-.2 2.622-.183 3.937.022v3.295a.625.625 0 0 0 1.25 0v-3.82a.625.625 0 0 0-.506-.613c-1.8-.35-3.499-.377-5.417-.03a.625.625 0 0 0-.514.615V7.56a10.83 10.83 0 0 0-1.901.768l-2.37-2.37a.626.626 0 0 0-.793-.075A14.628 14.628 0 0 0 5.964 9.7a.626.626 0 0 0 .073.798l2.356 2.356c-.33.614-.6 1.26-.806 1.927H4.25a.625.625 0 0 0-.615.51c-.173.922-.26 1.833-.26 2.709s.087 1.787.26 2.709c.055.296.314.51.615.51h3.338c.206.668.475 1.313.805 1.927l-2.356 2.356a.626.626 0 0 0-.073.798 14.628 14.628 0 0 0 3.845 3.817c.248.168.58.136.793-.075l2.37-2.37a10.83 10.83 0 0 0 1.9.768v3.325c0 .302.217.561.515.615a14.61 14.61 0 0 0 2.613.245 14.8 14.8 0 0 0 2.804-.275.625.625 0 0 0 .506-.614v-3.819a.625.625 0 0 0-.625-.625Z"/>
+  <path d="M22.562 18.625h3.876a3.13 3.13 0 0 0 3.062 2.5c1.723 0 3.125-1.402 3.125-3.125s-1.402-3.125-3.125-3.125a3.13 3.13 0 0 0-3.062 2.5h-3.876a4.575 4.575 0 0 0-.894-2.16l3.112-3.11c.494.327 1.084.52 1.72.52 1.723 0 3.125-1.402 3.125-3.125S28.223 6.375 26.5 6.375 23.375 7.777 23.375 9.5c0 .636.193 1.226.52 1.72l-3.11 3.111A4.58 4.58 0 0 0 18 13.375c-2.55 0-4.625 2.075-4.625 4.625S15.45 22.625 18 22.625a4.58 4.58 0 0 0 2.784-.956l3.112 3.11a3.103 3.103 0 0 0-.521 1.721c0 1.723 1.402 3.125 3.125 3.125s3.125-1.402 3.125-3.125-1.402-3.125-3.125-3.125c-.636 0-1.226.193-1.72.52l-3.111-3.11c.47-.62.782-1.354.893-2.16Zm6.938-2.5c1.034 0 1.875.84 1.875 1.875s-.841 1.875-1.875 1.875-1.875-.84-1.875-1.875.841-1.875 1.875-1.875Zm-3-8.5c1.034 0 1.875.84 1.875 1.875s-.841 1.875-1.875 1.875a1.87 1.87 0 0 1-1.323-.548s0-.002-.002-.003c0 0-.002 0-.003-.002a1.869 1.869 0 0 1-.547-1.322c0-1.034.841-1.875 1.875-1.875ZM14.625 18c0-1.861 1.514-3.375 3.375-3.375s3.375 1.514 3.375 3.375-1.514 3.375-3.375 3.375-3.375-1.514-3.375-3.375Zm13.75 8.5a1.877 1.877 0 0 1-1.875 1.875 1.876 1.876 0 0 1-1.328-3.197l.003-.002.002-.003a1.87 1.87 0 0 1 1.323-.548c1.034 0 1.875.84 1.875 1.875Z"/></svg></div><div class="pillar-title">Cisco and HP switches</div>
+        <div class="pillar-desc">VLANs and interfaces from NetBox, with drift reports against the same source of truth.</div></div>
+      <div class="pillar-card"><div class="pillar-icon"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="m29.13 6.73-11-2.34a.57.57 0 0 0-.26 0l-11 2.34a.61.61 0 0 0-.49.61V20a11.62 11.62 0 0 0 23.24 0V7.34a.61.61 0 0 0-.49-.61ZM18 5.64l10.38 2.2v5.61L7.62 17.86v-10Zm0 24.74A10.4 10.4 0 0 1 7.62 20v-.86l20.76-4.41V20A10.4 10.4 0 0 1 18 30.38Z"/></svg></div><div class="pillar-title">FortiSandbox and FortiPAM</div>
+        <div class="pillar-desc">A malicious verdict triggers EDA to block the IOC; credentials come from FortiPAM.</div></div>
+      <div class="pillar-card"><div class="pillar-icon"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M14.75 4.38h-6a.63.63 0 0 0-.63.62v6a.63.63 0 0 0 .63.62h6a.63.63 0 0 0 .63-.62V5a.63.63 0 0 0-.63-.62Zm-.63 6H9.38V5.62h4.74Zm.63 4h-6a.63.63 0 0 0-.63.62v6a.63.63 0 0 0 .63.62h6a.63.63 0 0 0 .63-.62v-6a.63.63 0 0 0-.63-.62Zm-.63 6H9.38v-4.76h4.74Z"/>
+  <rect x="8.13" y="24.38" width="7.25" height="7.25" rx=".63"/>
+  <path d="M24.25 23.38a.63.63 0 0 0-.63.62v1a2.38 2.38 0 0 1-2.37 2.38h-1.49l.93-.94a.62.62 0 0 0-.88-.88l-2 2a.57.57 0 0 0-.19.41.7.7 0 0 0 .19.47l2 2a.63.63 0 0 0 .88 0 .61.61 0 0 0 0-.88l-.93-.94h1.49A3.63 3.63 0 0 0 24.88 25v-1a.63.63 0 0 0-.63-.62Zm-6-14.76h3A2.38 2.38 0 0 1 23.62 11v1a.63.63 0 0 0 1.26 0v-1a3.63 3.63 0 0 0-3.63-3.62h-3a.62.62 0 1 0 0 1.24Zm3 10h.46a2.49 2.49 0 0 0 .3.73l-.32.33a.62.62 0 0 0 .88.88l.33-.32a2.55 2.55 0 0 0 .72.3V21a.63.63 0 0 0 1.25 0v-.46a2.49 2.49 0 0 0 .73-.3l.33.32a.62.62 0 0 0 .88-.88l-.32-.33a2.49 2.49 0 0 0 .3-.73h.46a.63.63 0 0 0 0-1.25h-.46a2.55 2.55 0 0 0-.3-.72l.32-.33c.58-.56-.32-1.46-.88-.88l-.33.32a2.49 2.49 0 0 0-.73-.3V15a.63.63 0 0 0-1.25 0v.46a2.55 2.55 0 0 0-.72.3l-.33-.32c-.56-.58-1.46.32-.88.88l.32.33a2.55 2.55 0 0 0-.3.72h-.46a.63.63 0 0 0 0 1.25Zm3-2a1.38 1.38 0 0 1 0 2.75 1.38 1.38 0 0 1 0-2.75Z"/></svg></div><div class="pillar-title">Everything as code</div>
+        <div class="pillar-desc">Job templates, workflows and the lab itself live in your Git, ready for CI testing.</div></div>
+    </div>
+  </div>
+  <div class="slide-footer"><svg class="rh-logo" viewBox="0 0 613 145" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Red Hat">
+<path fill="#e00" d="M127.47,83.49c12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42l-7.45-32.36c-1.72-7.12-3.23-10.35-15.73-16.6C124.89,8.69,103.76.5,97.51.5,91.69.5,90,8,83.06,8c-6.68,0-11.64-5.6-17.89-5.6-6,0-9.91,4.09-12.93,12.5,0,0-8.41,23.72-9.49,27.16A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33C22.27,52,.5,55,.5,74.22c0,31.48,74.59,70.28,133.65,70.28,45.28,0,56.7-20.48,56.7-36.65,0-12.72-11-27.16-30.83-35.78"/>
+<path fill="#151515" d="M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33l3.66-9.06A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45,12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42Z"/>
+<path fill="#151515" d="M579.74,92.8c0,11.89,7.15,17.67,20.19,17.67a52.11,52.11,0,0,0,11.89-1.68V95a24.84,24.84,0,0,1-7.68,1.16c-5.37,0-7.36-1.68-7.36-6.73V68.3h15.56V54.1H596.78v-18l-17,3.68V54.1H568.49V68.3h11.25Zm-53,.32c0-3.68,3.69-5.47,9.26-5.47a43.12,43.12,0,0,1,10.1,1.26v7.15a21.51,21.51,0,0,1-10.63,2.63c-5.46,0-8.73-2.1-8.73-5.57m5.2,17.56c6,0,10.84-1.26,15.36-4.31v3.37h16.82V74.08c0-13.56-9.14-21-24.39-21-8.52,0-16.94,2-26,6.1l6.1,12.52c6.52-2.74,12-4.42,16.83-4.42,7,0,10.62,2.73,10.62,8.31v2.73a49.53,49.53,0,0,0-12.62-1.58c-14.31,0-22.93,6-22.93,16.73,0,9.78,7.78,17.24,20.19,17.24m-92.44-.94h18.09V80.92h30.29v28.82H506V36.12H487.93V64.41H457.64V36.12H439.55ZM370.62,81.87c0-8,6.31-14.1,14.62-14.1A17.22,17.22,0,0,1,397,72.09V91.54A16.36,16.36,0,0,1,385.24,96c-8.2,0-14.62-6.1-14.62-14.09m26.61,27.87h16.83V32.44l-17,3.68V57.05a28.3,28.3,0,0,0-14.2-3.68c-16.19,0-28.92,12.51-28.92,28.5a28.25,28.25,0,0,0,28.4,28.6,25.12,25.12,0,0,0,14.93-4.83ZM320,67c5.36,0,9.88,3.47,11.67,8.83H308.47C310.15,70.3,314.36,67,320,67M291.33,82c0,16.2,13.25,28.82,30.28,28.82,9.36,0,16.2-2.53,23.25-8.42l-11.26-10c-2.63,2.74-6.52,4.21-11.14,4.21a14.39,14.39,0,0,1-13.68-8.83h39.65V83.55c0-17.67-11.88-30.39-28.08-30.39a28.57,28.57,0,0,0-29,28.81M262,51.58c6,0,9.36,3.78,9.36,8.31S268,68.2,262,68.2H244.11V51.58Zm-36,58.16h18.09V82.92h13.77l13.89,26.82H292l-16.2-29.45a22.27,22.27,0,0,0,13.88-20.72c0-13.25-10.41-23.45-26-23.45H226Z"/>
+</svg></div>
+  <div class="notes">Bridge to the hands-on workshop: the team rebuilds these pieces in their own Git, starting read-only with backups and drift reports before any write automation.</div>
+</div>
+<div class="slide title-slide is-ask">
+  <div class="rh-ticks" aria-hidden="true"></div>
+  <div class="ask-band">
+    <div class="ask-main">
+      <h1 class="main-title">Next steps</h1>
+      <p class="ask-body">Turn this demo into your network team's first production automation.</p>
+      <ul class="ask-next">
+        <li>Hands-on workshop: rebuild these workflows in your own Git</li>
+        <li>Start read-only: backups and drift reports, then write automation</li>
+        <li>Pick your first two or three production use cases and owners</li>
+      </ul>
+    </div>
+    <div class="ask-social">
+      <a class="social-row" href="https://www.redhat.com/en/technologies/management/ansible" target="_blank" rel="noopener"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M14.75 4.38h-6a.63.63 0 0 0-.63.62v6a.63.63 0 0 0 .63.62h6a.63.63 0 0 0 .63-.62V5a.63.63 0 0 0-.63-.62Zm-.63 6H9.38V5.62h4.74Zm.63 4h-6a.63.63 0 0 0-.63.62v6a.63.63 0 0 0 .63.62h6a.63.63 0 0 0 .63-.62v-6a.63.63 0 0 0-.63-.62Zm-.63 6H9.38v-4.76h4.74Z"/>
+  <rect x="8.13" y="24.38" width="7.25" height="7.25" rx=".63"/>
+  <path d="M24.25 23.38a.63.63 0 0 0-.63.62v1a2.38 2.38 0 0 1-2.37 2.38h-1.49l.93-.94a.62.62 0 0 0-.88-.88l-2 2a.57.57 0 0 0-.19.41.7.7 0 0 0 .19.47l2 2a.63.63 0 0 0 .88 0 .61.61 0 0 0 0-.88l-.93-.94h1.49A3.63 3.63 0 0 0 24.88 25v-1a.63.63 0 0 0-.63-.62Zm-6-14.76h3A2.38 2.38 0 0 1 23.62 11v1a.63.63 0 0 0 1.26 0v-1a3.63 3.63 0 0 0-3.63-3.62h-3a.62.62 0 1 0 0 1.24Zm3 10h.46a2.49 2.49 0 0 0 .3.73l-.32.33a.62.62 0 0 0 .88.88l.33-.32a2.55 2.55 0 0 0 .72.3V21a.63.63 0 0 0 1.25 0v-.46a2.49 2.49 0 0 0 .73-.3l.33.32a.62.62 0 0 0 .88-.88l-.32-.33a2.49 2.49 0 0 0 .3-.73h.46a.63.63 0 0 0 0-1.25h-.46a2.55 2.55 0 0 0-.3-.72l.32-.33c.58-.56-.32-1.46-.88-.88l-.33.32a2.49 2.49 0 0 0-.73-.3V15a.63.63 0 0 0-1.25 0v.46a2.55 2.55 0 0 0-.72.3l-.33-.32c-.56-.58-1.46.32-.88.88l.32.33a2.55 2.55 0 0 0-.3.72h-.46a.63.63 0 0 0 0 1.25Zm3-2a1.38 1.38 0 0 1 0 2.75 1.38 1.38 0 0 1 0-2.75Z"/></svg><span>redhat.com/ansible</span></a>
+      <a class="social-row" href="https://www.redhat.com/en/solutions/it-automation/network-automation" target="_blank" rel="noopener"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M20.685 27.292a.625.625 0 0 0-.625.625v3.295a12.817 12.817 0 0 1-3.937.021v-3.27a.625.625 0 0 0-.474-.606 9.571 9.571 0 0 1-2.475-1 .625.625 0 0 0-.755.1l-2.33 2.328a13.352 13.352 0 0 1-2.793-2.774l2.317-2.317a.625.625 0 0 0 .095-.762 9.581 9.581 0 0 1-1.043-2.495.625.625 0 0 0-.605-.468H4.777c-.102-.673-.152-1.322-.152-1.969s.05-1.296.152-1.969H8.06a.625.625 0 0 0 .605-.468 9.58 9.58 0 0 1 1.043-2.496.626.626 0 0 0-.095-.762L7.296 9.989a13.352 13.352 0 0 1 2.794-2.774l2.33 2.329c.2.2.51.241.754.099a9.571 9.571 0 0 1 2.475-1 .625.625 0 0 0 .474-.607v-3.27c1.374-.2 2.622-.183 3.937.022v3.295a.625.625 0 0 0 1.25 0v-3.82a.625.625 0 0 0-.506-.613c-1.8-.35-3.499-.377-5.417-.03a.625.625 0 0 0-.514.615V7.56a10.83 10.83 0 0 0-1.901.768l-2.37-2.37a.626.626 0 0 0-.793-.075A14.628 14.628 0 0 0 5.964 9.7a.626.626 0 0 0 .073.798l2.356 2.356c-.33.614-.6 1.26-.806 1.927H4.25a.625.625 0 0 0-.615.51c-.173.922-.26 1.833-.26 2.709s.087 1.787.26 2.709c.055.296.314.51.615.51h3.338c.206.668.475 1.313.805 1.927l-2.356 2.356a.626.626 0 0 0-.073.798 14.628 14.628 0 0 0 3.845 3.817c.248.168.58.136.793-.075l2.37-2.37a10.83 10.83 0 0 0 1.9.768v3.325c0 .302.217.561.515.615a14.61 14.61 0 0 0 2.613.245 14.8 14.8 0 0 0 2.804-.275.625.625 0 0 0 .506-.614v-3.819a.625.625 0 0 0-.625-.625Z"/>
+  <path d="M22.562 18.625h3.876a3.13 3.13 0 0 0 3.062 2.5c1.723 0 3.125-1.402 3.125-3.125s-1.402-3.125-3.125-3.125a3.13 3.13 0 0 0-3.062 2.5h-3.876a4.575 4.575 0 0 0-.894-2.16l3.112-3.11c.494.327 1.084.52 1.72.52 1.723 0 3.125-1.402 3.125-3.125S28.223 6.375 26.5 6.375 23.375 7.777 23.375 9.5c0 .636.193 1.226.52 1.72l-3.11 3.111A4.58 4.58 0 0 0 18 13.375c-2.55 0-4.625 2.075-4.625 4.625S15.45 22.625 18 22.625a4.58 4.58 0 0 0 2.784-.956l3.112 3.11a3.103 3.103 0 0 0-.521 1.721c0 1.723 1.402 3.125 3.125 3.125s3.125-1.402 3.125-3.125-1.402-3.125-3.125-3.125c-.636 0-1.226.193-1.72.52l-3.111-3.11c.47-.62.782-1.354.893-2.16Zm6.938-2.5c1.034 0 1.875.84 1.875 1.875s-.841 1.875-1.875 1.875-1.875-.84-1.875-1.875.841-1.875 1.875-1.875Zm-3-8.5c1.034 0 1.875.84 1.875 1.875s-.841 1.875-1.875 1.875a1.87 1.87 0 0 1-1.323-.548s0-.002-.002-.003c0 0-.002 0-.003-.002a1.869 1.869 0 0 1-.547-1.322c0-1.034.841-1.875 1.875-1.875ZM14.625 18c0-1.861 1.514-3.375 3.375-3.375s3.375 1.514 3.375 3.375-1.514 3.375-3.375 3.375-3.375-1.514-3.375-3.375Zm13.75 8.5a1.877 1.877 0 0 1-1.875 1.875 1.876 1.876 0 0 1-1.328-3.197l.003-.002.002-.003a1.87 1.87 0 0 1 1.323-.548c1.034 0 1.875.84 1.875 1.875Z"/></svg><span>Ansible network automation</span></a>
+      <a class="social-row" href="https://console.redhat.com/ansible/automation-hub/repo/published/fortinet/fortios" target="_blank" rel="noopener"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="m31.13 17.39-5.5-1.17a.57.57 0 0 0-.26 0l-5.5 1.17a.62.62 0 0 0-.49.61v6.5c.28 8.1 12 8.11 12.25 0V18a.62.62 0 0 0-.5-.61Zm-.75 7.11c-.21 6.44-9.55 6.44-9.76 0v-6l4.88-1 4.88 1Z"/>
+  <path d="M24.17 23.15a.63.63 0 0 0-.88.89l1.06 1.06a.63.63 0 0 0 .88 0l2.48-2.48a.63.63 0 0 0-.88-.89l-2 2Z"/>
+  <path d="M31 5.38H5a.61.61 0 0 0-.62.62v24a.62.62 0 0 0 .62.62h14a.62.62 0 0 0 0-1.24h-6.38v-4.76H17a.62.62 0 0 0 0-1.24H5.62v-4.76H17a.62.62 0 0 0 0-1.24h-4.38v-4.76h17.76V15a.62.62 0 0 0 1.24 0V6a.61.61 0 0 0-.62-.62Zm-25.38 6V6.62h13.76v4.76Zm5.76 13.24v4.76H5.62v-4.76Zm0-7.24H5.62v-4.76h5.76Zm9.24-6V6.62h9.76v4.76Z"/></svg><span>Certified fortinet.fortios</span></a>
+      <a class="social-row" href="https://www.redhat.com/en/technologies/management/ansible/event-driven-ansible" target="_blank" rel="noopener"><svg class="ic" viewBox="0 0 36 36" aria-hidden="true"><path d="M27 23.375c-1.23 0-2.26.855-2.542 2H14a.625.625 0 0 0-.625.625c0 2.412-1.962 4.375-4.375 4.375S4.625 28.412 4.625 26a4.388 4.388 0 0 1 3.5-4.288.624.624 0 1 0-.25-1.225A5.642 5.642 0 0 0 3.375 26 5.631 5.631 0 0 0 9 31.625a5.632 5.632 0 0 0 5.588-5h9.87a2.625 2.625 0 0 0 2.542 2c1.447 0 2.625-1.178 2.625-2.625S28.447 23.375 27 23.375Zm0 4c-.758 0-1.375-.617-1.375-1.375s.617-1.375 1.375-1.375 1.375.617 1.375 1.375-.617 1.375-1.375 1.375Z"/>
+  <path d="M20.767 5.103a5.583 5.583 0 0 0-4.274-.522 5.586 5.586 0 0 0-3.39 2.652 5.586 5.586 0 0 0-.522 4.274c.345 1.243 1.106 2.286 2.138 3.03l-5.05 8.935a2.593 2.593 0 0 0-.67-.097c-1.446 0-2.624 1.178-2.624 2.625S7.553 28.625 9 28.625s2.625-1.178 2.625-2.625a2.61 2.61 0 0 0-.858-1.928l5.315-9.408.003-.003a.625.625 0 0 0-.237-.852c-1.018-.575-1.75-1.51-2.063-2.636s-.17-2.307.406-3.324c.574-1.018 1.51-1.75 2.636-2.064s2.307-.168 3.325.406a4.386 4.386 0 0 1 2.012 5.155.625.625 0 1 0 1.188.386 5.64 5.64 0 0 0-2.586-6.63ZM9 27.375c-.758 0-1.375-.617-1.375-1.375S8.242 24.625 9 24.625s1.375.617 1.375 1.375S9.758 27.375 9 27.375Z"/>
+  <path d="M31.919 23.271a5.631 5.631 0 0 0-7.092-2.46l-5.032-8.906c.508-.479.83-1.153.83-1.905 0-1.447-1.178-2.625-2.625-2.625S15.375 8.553 15.375 10s1.178 2.625 2.625 2.625c.246 0 .479-.045.704-.108l5.322 9.419c.013.022.038.032.053.052.043.06.09.11.148.15a.667.667 0 0 0 .1.05c.057.025.115.04.176.047.024.003.044.018.068.018.012 0 .023-.008.034-.01a.622.622 0 0 0 .273-.07 4.378 4.378 0 0 1 5.948 1.704 4.381 4.381 0 0 1-1.705 5.948 4.387 4.387 0 0 1-5.447-.981.625.625 0 1 0-.951.81 5.627 5.627 0 0 0 4.284 1.967 5.621 5.621 0 0 0 2.72-.702 5.633 5.633 0 0 0 2.192-7.647ZM16.625 10c0-.758.617-1.375 1.375-1.375s1.375.617 1.375 1.375-.617 1.375-1.375 1.375-1.375-.617-1.375-1.375Z"/></svg><span>Event-Driven Ansible</span></a>
+    </div>
+  </div>
+  <div class="ask-footer"><svg class="rh-logo" viewBox="0 0 613 145" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Red Hat">
+<path fill="#e00" d="M127.47,83.49c12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42l-7.45-32.36c-1.72-7.12-3.23-10.35-15.73-16.6C124.89,8.69,103.76.5,97.51.5,91.69.5,90,8,83.06,8c-6.68,0-11.64-5.6-17.89-5.6-6,0-9.91,4.09-12.93,12.5,0,0-8.41,23.72-9.49,27.16A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33C22.27,52,.5,55,.5,74.22c0,31.48,74.59,70.28,133.65,70.28,45.28,0,56.7-20.48,56.7-36.65,0-12.72-11-27.16-30.83-35.78"/>
+<path fill="#151515" d="M160,72.07c1.73,8.19,1.73,9.05,1.73,10.13,0,14-15.74,21.77-36.43,21.77C78.54,104,37.58,76.6,37.58,58.49a18.45,18.45,0,0,1,1.51-7.33l3.66-9.06A6.43,6.43,0,0,0,42.53,44c0,9.22,36.3,39.45,84.94,39.45,12.51,0,30.61-2.58,30.61-17.46a14,14,0,0,0-.31-3.42Z"/>
+<path fill="#151515" d="M579.74,92.8c0,11.89,7.15,17.67,20.19,17.67a52.11,52.11,0,0,0,11.89-1.68V95a24.84,24.84,0,0,1-7.68,1.16c-5.37,0-7.36-1.68-7.36-6.73V68.3h15.56V54.1H596.78v-18l-17,3.68V54.1H568.49V68.3h11.25Zm-53,.32c0-3.68,3.69-5.47,9.26-5.47a43.12,43.12,0,0,1,10.1,1.26v7.15a21.51,21.51,0,0,1-10.63,2.63c-5.46,0-8.73-2.1-8.73-5.57m5.2,17.56c6,0,10.84-1.26,15.36-4.31v3.37h16.82V74.08c0-13.56-9.14-21-24.39-21-8.52,0-16.94,2-26,6.1l6.1,12.52c6.52-2.74,12-4.42,16.83-4.42,7,0,10.62,2.73,10.62,8.31v2.73a49.53,49.53,0,0,0-12.62-1.58c-14.31,0-22.93,6-22.93,16.73,0,9.78,7.78,17.24,20.19,17.24m-92.44-.94h18.09V80.92h30.29v28.82H506V36.12H487.93V64.41H457.64V36.12H439.55ZM370.62,81.87c0-8,6.31-14.1,14.62-14.1A17.22,17.22,0,0,1,397,72.09V91.54A16.36,16.36,0,0,1,385.24,96c-8.2,0-14.62-6.1-14.62-14.09m26.61,27.87h16.83V32.44l-17,3.68V57.05a28.3,28.3,0,0,0-14.2-3.68c-16.19,0-28.92,12.51-28.92,28.5a28.25,28.25,0,0,0,28.4,28.6,25.12,25.12,0,0,0,14.93-4.83ZM320,67c5.36,0,9.88,3.47,11.67,8.83H308.47C310.15,70.3,314.36,67,320,67M291.33,82c0,16.2,13.25,28.82,30.28,28.82,9.36,0,16.2-2.53,23.25-8.42l-11.26-10c-2.63,2.74-6.52,4.21-11.14,4.21a14.39,14.39,0,0,1-13.68-8.83h39.65V83.55c0-17.67-11.88-30.39-28.08-30.39a28.57,28.57,0,0,0-29,28.81M262,51.58c6,0,9.36,3.78,9.36,8.31S268,68.2,262,68.2H244.11V51.58Zm-36,58.16h18.09V82.92h13.77l13.89,26.82H292l-16.2-29.45a22.27,22.27,0,0,0,13.88-20.72c0-13.25-10.41-23.45-26-23.45H226Z"/>
+</svg></div>
+</div>
+  </div>
+</div>
+<div class="navigation">
+  <button class="nav-btn" id="prevBtn" onclick="changeSlide(-1)" aria-label="Previous slide">&lsaquo;</button>
+  <span class="slide-counter"><span id="currentSlide">1</span> / <span id="totalSlides"></span></span>
+  <button class="nav-btn" id="nextBtn" onclick="changeSlide(1)" aria-label="Next slide">&rsaquo;</button>
+</div>
+
+<script>
+  let currentSlide = 1;
+  const slidesEls = document.querySelectorAll('.slide');
+  const totalSlides = slidesEls.length;
+  document.getElementById('totalSlides').textContent = totalSlides;
+  function showSlide(n) {
+    currentSlide = Math.min(Math.max(n, 1), totalSlides);
+    slidesEls.forEach(s => s.classList.remove('active'));
+    slidesEls[currentSlide - 1].classList.add('active');
+    document.getElementById('currentSlide').textContent = currentSlide;
+    document.getElementById('progressBar').style.width = (currentSlide / totalSlides) * 100 + '%';
+    document.getElementById('prevBtn').disabled = currentSlide === 1;
+    document.getElementById('nextBtn').disabled = currentSlide === totalSlides;
+    history.replaceState(null, '', '#' + currentSlide);
+  }
+  function changeSlide(n) { showSlide(currentSlide + n); }
+
+  /* Button-stepped workflows: the animation advances ONLY when a step button is pressed. */
+  const workflows = {};
+  document.querySelectorAll('.wf-ctrl').forEach(ctrl => {
+    const id = ctrl.dataset.wf;
+    const svg = document.getElementById(id);
+    const steps = JSON.parse(document.querySelector('.wf-steps[data-wf="' + id + '"]').textContent);
+    const wf = { svg, steps, ctrl, cur: 0 };
+    wf.render = function () {
+      const cur = wf.cur;
+      svg.querySelectorAll('[data-s]').forEach(el => {
+        const s = parseInt(el.dataset.s, 10);
+        const until = el.dataset.until ? parseInt(el.dataset.until, 10) : Infinity;
+        el.classList.toggle('on', s <= cur && cur <= until);
+        el.classList.toggle('cur', s === cur && cur > 0);
+      });
+      const state = {};
+      for (let i = 0; i <= cur; i++) Object.assign(state, steps[i].state);
+      Object.entries(state).forEach(([k, v]) => {
+        const pill = svg.querySelector('[data-pill="' + k + '"]');
+        const txt = svg.querySelector('[data-pillt="' + k + '"]');
+        if (!pill || !txt) return;
+        txt.textContent = v[0];
+        pill.setAttribute('class', 'pill ' + (v[1] || ''));
+        txt.setAttribute('class', 'pill-t ' + (v[1] || ''));
+      });
+      ctrl.querySelector('.wf-cap').innerHTML = steps[cur].cap;
+      ctrl.querySelector('.wf-count b').textContent = cur;
+      ctrl.querySelector('[data-act="back"]').disabled = cur === 0;
+      ctrl.querySelector('[data-act="next"]').disabled = cur === steps.length - 1;
+    };
+    ctrl.addEventListener('click', e => {
+      const btn = e.target.closest('button[data-act]');
+      if (!btn) return;
+      if (btn.dataset.act === 'next') wf.cur = Math.min(wf.cur + 1, steps.length - 1);
+      if (btn.dataset.act === 'back') wf.cur = Math.max(wf.cur - 1, 0);
+      if (btn.dataset.act === 'reset') wf.cur = 0;
+      wf.render();
+    });
+    workflows[id] = wf;
+    wf.render();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.target.closest && e.target.closest('input, textarea')) return;
+    /* Space / Enter on a focused step button activates that button only; never changes slide. */
+    if (e.target.closest && e.target.closest('button') && [' ', 'Enter'].includes(e.key)) return;
+    if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); changeSlide(1); }
+    if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); changeSlide(-1); }
+    if (e.key === 'Home') showSlide(1);
+    if (e.key === 'End') showSlide(totalSlides);
+    if (e.key === 'n' || e.key === 'N') document.body.classList.toggle('show-notes');
+  });
+  const start = parseInt(location.hash.slice(1), 10);
+  showSlide(isNaN(start) ? 1 : start);
+</script>
+</body>
+</html>
